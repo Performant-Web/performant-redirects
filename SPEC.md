@@ -1,0 +1,317 @@
+# SPEC: Performant Redirects
+<!-- This file moves to a public repo. Facts about other plugins only: nothing about the companies behind them, and nothing about our plans. -->
+
+| Field | Value |
+| --- | --- |
+| Slug | `performant-redirects` (free on WordPress.org: yes, checked 2026-12-25; the plugin URL redirects to search) |
+| Status | approved 2026-12-25 |
+| Category | search-growth |
+| Last updated | 2026-12-25 |
+| Minimum versions | WordPress 6.8, PHP 8.0 (factory `research/PRODUCTION_PROFILE.md`) |
+| Research | factory `research/performant-redirects.md` |
+| Prefix | `perfredir_` (options, hooks, table); REST `performant-redirects/v1`; namespace `Performant\Redirects`; constant `PERFORMANT_REDIRECTS_VERSION` |
+
+## 1. One-liner
+
+Send one address to another, and see the 404s visitors hit. Adds no database query to a page that loads normally.
+
+## 2. The problem and who has it
+
+Anyone who renames, moves or deletes pages, or migrates a site, has old addresses that now answer "not found". Search engines and visitors lose the page, and the owner loses traffic. The well-known redirect plugins do the job, but their low-star reviews describe redirects that stop working, a broken homepage, rules that cannot be removed, and a log clean-up that stalls the server.
+
+| User | Job they hire it for | How they'll judge it |
+| --- | --- | --- |
+| Site owner after a migration or redesign | "Old addresses must land on the new pages" | Works the first time; the site is not slower; they can see what is still missing |
+| Editor who renamed a page | "Don't let the old link die" | One short form; the 404 list tells them which addresses matter |
+| Agency | "Load a few hundred rules from a spreadsheet; change them from the command line" | CSV in and out; reports bad rows instead of breaking; never locks them out |
+
+## 3. Evidence: the pains we fix
+
+Review titles read from the wordpress.org review lists on 2026-12-25 (examples, not counts of themes). Each becomes a test in §12.
+
+| # | Pain (their words) | Source links | Our answer |
+| --- | --- | --- | --- |
+| P1 | "Constantly stops working"; "Redirects stopped working" | https://wordpress.org/support/plugin/eps-301-redirects/reviews/ ; https://wordpress.org/support/plugin/simple-301-redirects/reviews/ | Rules live in one table with one indexed lookup; a rule that is saved works on the next request (§8 F1). Page caches that answer before PHP runs are named on the screen (§11) |
+| P2 | "Kills my homepage with error"; "Update Broke my website"; "WordPress database error" | https://wordpress.org/support/plugin/eps-301-redirects/reviews/ ; https://wordpress.org/support/plugin/redirection/reviews/ | The homepage and wp-admin cannot be a source (§6); loops are refused on save (F3); a `wp-config.php` switch turns every rule off (F7) |
+| P3 | "Tried to delete, but it blocks being deleted"; "Can't remove plugin" | https://wordpress.org/support/plugin/redirection/reviews/ ; https://wordpress.org/support/plugin/eps-301-redirects/reviews/ | Every rule can be deleted from the screen, the command line and by uninstall (§14) |
+| P4 | "CAUTION – purging log can stall you server" | https://wordpress.org/support/plugin/404-to-301/reviews/ | The log has a row cap and is pruned in small batches (F5) |
+| P5 | "Wildcard didn't work"; "Doesnt work for half my links" | https://wordpress.org/support/plugin/simple-301-redirects/reviews/ ; https://wordpress.org/support/plugin/redirection/reviews/ | One stated matching rule (§9 Matching) and tests for case, trailing slash and non-Latin paths (F2) |
+| P6 | "In Hebrew it doesn't work!"; "Doesnt work with WPML" | https://wordpress.org/support/plugin/eps-301-redirects/reviews/ | Percent-encoded and Unicode paths match the same rule; language prefixes are part of the typed path (F2) |
+| P7 | "For your PRIVACY Don't Update to the Latest Version" | https://wordpress.org/support/plugin/404-to-301/reviews/ | The log keeps no IP address, no cookie and no user agent (§6, §13) |
+| P8 | "Redirecting to Wrong Site"; "Malicious Redirects" | https://wordpress.org/support/plugin/simple-301-redirects/reviews/ | A target is only ever an address the owner typed; request text never chooses the host (§6, F2) |
+
+## 4. Competitors and our angle
+
+Public facts, WordPress.org plugin API, checked 2026-12-25. Installs are bucketed lower bounds.
+
+| Plugin | Active installs | Last updated | Rating | Does well | Falls short |
+| --- | --- | --- | --- | --- | --- |
+| Redirection (`redirection`) | 2,000,000+ | 2026-09-19 | 88/100 (706 ratings) | Its readme says there is no premium version, so everything is free | 93 of 706 ratings are 1–2★ (13%); review titles about breakage and rules that block deletion |
+| WP 301 Redirects (`eps-301-redirects`) | 300,000+ | 2026-12-09 | 94 (580) | Not read in detail | Its description lists wildcard and regular-expression matching and the complete 404 log as Pro |
+| Simple 301 Redirects (`simple-301-redirects`) | 100,000+ | 2026-12-09 | 78 (161) | Small | 42 of 161 ratings are 1–2★ (26%) |
+| 404 to 301 (`404-to-301`) | 100,000+ | 2026-09-30 | 94 (323) | Logs and redirects 404s | Review titles about log purge stalling a server and privacy |
+| Redirection (`redirect-redirection`, a different plugin) | 100,000+ | 2026-11-12 | 100 (424) | Rated well | Not read in detail |
+| Safe Redirect Manager (`safe-redirect-manager`) | 40,000+ | 2026-12-15 | 94 (78) | Small, for developers | Not read in detail |
+
+**Our angle in one sentence:** the redirect plugin that is cheap to run and safe to leave on: nothing added to a normal page, no loop or lockout, no personal data in the log, and wildcard matching and the 404 log free.
+
+**Parity with the closest competitor's free version.** The closest and largest is Redirection (`redirection`). **Read from the research file of 2026-12-25 only; the plugin page and plugin were not read for this spec** (no network in the drafting session). The developer rechecks the page before building (§15, item 1). Rows beyond what the research states are marked "not checked".
+
+| Their free version | Ours (v0.1 / later / not doing) | Where |
+| --- | --- | --- |
+| Redirect one address to another | v0.1 | F1 |
+| Status codes (301 and 302 at least; the rest not checked) | v0.1: 301, 302, 307, 410 | F1 |
+| 404 log | v0.1, grouped by address with counts | F4 |
+| Import and export (formats not checked) | v0.1: CSV | F6 |
+| WP-CLI (not checked) | v0.1 | F8 |
+| Wildcard and regular-expression matching (research: held back by WP 301 Redirects, not stated for Redirection) | Wildcard v0.1; regular expressions not in v0.1 (§7) | F2 |
+| Hit counts per rule (not checked) | later | §7 |
+| Redirect by login state, referrer, user agent, language, server (not checked) | not doing | §7 |
+| Automatic redirect when a post's address changes (not checked) | later | §7 |
+| Matching on a query string such as `?m=1` (a review title asks) | later | §7 |
+
+## 5. Search keywords
+
+| Field | Value |
+| --- | --- |
+| Head keyword phrase (in the name) | redirects |
+| Tags (up to 5) | redirect, 301, 404, redirects, 404 log |
+| Other phrases for the readme | 301 redirect, 302 redirect, redirect old URL, fix 404 errors, wildcard redirect, redirect after migration |
+
+How these were chosen: the words people type in the competitors' titles and reviews (research file). Search volume was not measured. The name follows `NAMING.md`: the head phrase, short; "404 log" goes in the short description and tags.
+
+## 6. Must never
+
+Each has a test in §12, in addition to STANDARDS.md §1.
+
+1. **Never add a database query, or run our code beyond one hook registration, on a request WordPress answers normally.** Rules are looked up only when WordPress has decided the answer is 404 (§9, §10).
+2. **Never redirect `wp-admin`, `wp-login.php`, `wp-cron.php`, `xmlrpc.php`, the REST API (`/wp-json/`), `admin-ajax.php`, or the site's front page.** A rule with one of these as its source is refused on save, import and in the command line, with the reason. The check is also made when the request runs, so a rule written to the table by other means does nothing there.
+3. **Never save a loop.** A rule whose target leads back to its source, directly or through other rules, is refused with the chain shown (F3).
+4. **Never hide a chain.** A rule whose target is the source of another rule is saved but marked "Chain: A → B → C" with a one-click "point to the end" (F3). At run time one rule is applied per request, never several, so a chain costs the visitor one extra step and never loops.
+5. **Never keep a rule the owner cannot remove.** Every rule can be deleted from the screen, the command line and uninstall; a disabled-by-constant plugin still lets the owner open the screen and delete (F7).
+6. **Never let the request choose where it goes.** The target's scheme and host come from the rule. A wildcard's matched remainder is added only after the target's path, with leading slashes, `\`, control characters and any scheme removed. A target on another host is allowed only when the owner typed it in full.
+7. **Never store an IP address, cookie, user agent, user name or the query string of a request.** The log holds the address path, the referrer's host, a count, first seen and last seen (§9, §13).
+8. **Never send anything outside the site.** No outside request, no telemetry.
+9. **Never let the log grow without limit or clear itself in a way that stalls the site.** Row cap and batch clean-up (F5).
+10. **Never write to `.htaccess`, `nginx` configuration or any file.**
+11. **Never redirect a request that is not `GET` or `HEAD`.** A `POST` to a missing address gets the normal 404.
+
+Checked against the category (§4): the leaders redirect existing pages too, and §7 says plainly that v0.1 does not (a rule runs only where WordPress would answer 404). That limit comes from rule 1 and is the reason for the zero-query promise; the screen warns when a rule's source address belongs to a live page (F1).
+
+## 7. Scope
+
+All of it free. The free tier does the basic job completely.
+
+| Capability | In v0.1 |
+| --- | --- |
+| Redirect one address to another with 301, 302, 307; "gone" with 410 | yes |
+| Exact match, case-insensitive, trailing slash ignored, percent-encoded and Unicode paths equal | yes |
+| Wildcard match: a source ending in `*`, with `*` in the target standing for the matched remainder | yes |
+| Loop refused on save; chain shown | yes |
+| 404 log: address, referrer host, count, first and last seen; "Redirect this" and "Ignore" from a row | yes |
+| Log size cap, retention, batch clean-up, ignore list | yes |
+| CSV import (with a check before anything is saved) and export | yes |
+| WP-CLI | yes |
+| Turn-everything-off constant | yes |
+| Notice on our screen when an SEO plugin also redirects; a pre-filled "add a redirect" address other plugins can link to | yes |
+| Regular expressions | no |
+| Redirect an address that WordPress would answer with a page | no |
+| Hit counts per rule | no |
+| Matching on the query string | no |
+| Automatic redirect when a post's address changes | no |
+
+**Regular expressions are not in v0.1.** A pattern runs on every 404; a badly written one can take seconds (catastrophic backtracking) and the cost lands on every bot request. Wildcards cover the common case (`/blog/*` to `/news/*`) with one indexed lookup. If added later, patterns need a length limit, a match-time limit and a test on save.
+
+**Why a rule runs only on 404s (the reason the speed promise holds).** The choice was between two designs:
+- *A: check on 404 only.* Zero cost on a normal page. Cost on a 404: one indexed lookup (§10). The limit: an address that still shows a page cannot be redirected away.
+- *B: an autoloaded list of all sources, checked on every request.* Works for live pages, but adds memory to every request and breaks the "+0 bytes" gate as the list grows (STANDARDS §4.3 allows under 2 KB autoloaded).
+
+v0.1 takes A. A source that belongs to a live page is shown a warning on save: "WordPress already has a page here, so this rule will not run. Trash or unpublish the page first, or redirect it in your page editor." Design B, size-capped, is a possible later row if people ask.
+
+**Not doing (v1), and why:**
+- Redirect rules by login state, user agent, language, referrer or server: each adds a check to every request or a way to lock someone out.
+- `.htaccess` and server-level rules: writing server files is risk (Must never 10).
+- Hit counts: a write on every redirect; later, if asked.
+- A 404 log of full URLs with query strings, IP or user agent: Must never 7.
+
+## 8. User flows and acceptance criteria
+
+1. **F1 Add a redirect:** Redirects screen → Add: source address, target, kind (301 default, 302, 307, 410) → Save.
+   - [ ] Given source `/old-page` and target `/new-page`, kind 301, when saved and `/old-page` is requested while WordPress would answer 404, then the response is `301` with `Location: <home>/new-page`.
+   - [ ] Given kind 410, when the source is requested, then the status is 410, the target field is not required, and the theme's not-found template is shown.
+   - [ ] Given a source that is a full URL on this site, when saved, then only the path is kept.
+   - [ ] Given a source that is empty, only `/`, or has a scheme and another host, when saved, then it is refused with a reason.
+   - [ ] Given a source that is a live published page, when saved, then the rule is saved and a warning says it will not run while the page exists.
+   - [ ] Given the 10,000th rule exists (the cap, §9), when another is added, then it is refused with the reason and a link to the export.
+   - [ ] Given a user without `manage_options`, when they call the REST route or open the screen, then 403 and no data.
+   - [ ] Given a rule is saved, when the next request arrives, then it applies (no cache to wait for).
+2. **F2 Matching:**
+   - [ ] Given rule `/Old-Page` → `/new`, when `/old-page/` is requested, then it matches (case and trailing slash ignored).
+   - [ ] Given a rule with source `/café` and a request for `/caf%C3%A9`, then it matches; likewise for a Hebrew path.
+   - [ ] **Wildcard:** given `/blog/*` → `/news/*`, when `/blog/2020/a-post` is requested, then the response is `Location: <home>/news/2020/a-post`.
+   - [ ] Given both an exact rule `/blog/special` and the wildcard `/blog/*`, when `/blog/special` is requested, then the exact rule wins; between two wildcards the longer prefix wins.
+   - [ ] Given a wildcard target on another host, `https://example.org/*`, when `/blog/%2F%2Fevil.com` is requested, then the `Location` host is `example.org` (Must never 6).
+   - [ ] Given `/blog/*` and a request for `/blog` (no remainder), then it matches with an empty remainder.
+   - [ ] Given a query string on the request, when a rule matches, then the query string is appended to the target unless the target already has one.
+   - [ ] Given a subdirectory install (`/shop/`), when `/shop/old` is requested, then the rule `/old` matches.
+   - [ ] Given a `POST` to a matching source, then the normal 404 is returned (Must never 11).
+3. **F3 Loops and chains:** on save, import and CLI.
+   - [ ] **Loop:** given rule A `/a` → `/b`, when B `/b` → `/a` is saved, then it is refused and the message shows `/b → /a → /b`.
+   - [ ] **Loop through a wildcard:** given `/x/*` → `/x/y/*`, when saved, then it is refused as a loop.
+   - [ ] Given `/a` → `/a`, when saved, then it is refused.
+   - [ ] **Chain:** given `/a` → `/b` and `/b` → `/c`, when the second is saved, then both save, the list shows "Chain" on `/a`, and "Point `/a` to `/c`" changes `/a`'s target in one click.
+   - [ ] Given a chain exists, when `/a` is requested, then the response is a single redirect to `/b`, not to `/c`.
+   - [ ] Given a chain longer than 10 steps during the check, then the check stops and reports "too long to follow" and refuses the save.
+4. **F4 The 404 log:** Redirects → 404 log: a table sorted by hits; search; "Redirect this" (opens F1 pre-filled), "Ignore", "Delete"; bulk delete.
+   - [ ] Given a request to `/missing?x=secret` that answers 404, then one row exists for `/missing` (no query string), count 1, referrer host if there is a referrer, first and last seen now.
+   - [ ] Given the same address again, then the same row has count 2 and a new last seen (one upsert, not a new row).
+   - [ ] Given a referrer `https://example.org/some/page?id=7`, then only `example.org` is stored.
+   - [ ] Given any logged request, then no IP, cookie, user agent or user is stored (the table has no such column; a test reads the schema and a row).
+   - [ ] Given a request to `/missing.jpg` or another default-ignored extension, to a `POST`, or to a path on the ignore list, then no row is written.
+   - [ ] Given an address a rule redirects, then it is not logged. Given WordPress's own guess redirects it (an old post slug), then it is not logged.
+   - [ ] Given a log row, when "Redirect this" is chosen, then F1 opens with the source filled in, and when saved the row is removed.
+   - [ ] Given the log is empty, then the screen says what the log is and that nothing is logged yet. Given a user without `manage_options`, then no access.
+5. **F5 Log size and clean-up:** setting "Keep log for": 7, 30 (default) or 90 days; "Maximum addresses logged": fixed at 2,000 in v0.1 (not a setting).
+   - [ ] **Full log:** given 2,000 rows, when a new address 404s, then no row is added, existing rows still count up, the screen says "Log full: new addresses are not recorded" with a "Clear log" and a link to the settings, and the request costs no more queries than a normal 404 (§10).
+   - [ ] Given rows last seen more than the retention days ago, when the daily job runs, then they are deleted in batches of at most 500 per run step, and the job resumes until none are left (CORE C5).
+   - [ ] Given "Clear log", then all rows go in batches and the screen shows progress; the page request never runs a delete over more than 500 rows.
+   - [ ] Given a 404 from a bot at high rate, then each request does one upsert at most.
+6. **F6 Import and export:** Tools tab.
+   - [ ] **Export:** given 3 rules, then a CSV with the header `source,target,kind,match` (kind: 301, 302, 307, 410; match: exact or wildcard) downloads, and a cell starting with `=`, `+`, `-` or `@` is prefixed with `'` so a spreadsheet does not run it.
+   - [ ] **Import check:** given a CSV with 5 good rows, 1 loop, 1 protected source and 1 duplicate source, when uploaded, then a report lists each bad row with its line number and reason and nothing is saved until "Import 5 valid rows" is pressed.
+   - [ ] Given a duplicate source, then the existing rule is kept and the row is skipped, unless "replace existing" is ticked.
+   - [ ] Given 5,000 rows, then import runs in batches of 500 with progress (CORE C5) and can be cancelled; the cap in F1 applies.
+   - [ ] Given a file over 2 MB or not text, then it is refused with the reason before parsing.
+   - [ ] Given an exported file, when imported on an empty site, then the rules are identical (round trip).
+7. **F7 Locked out or something is wrong:** `define( 'PERFORMANT_REDIRECTS_DISABLE', true );` in `wp-config.php`.
+   - [ ] Given the constant is true, when any address with a rule is requested, then no rule runs and no log row is written; the Redirects screen shows "All rules are switched off by `wp-config.php`" and still lists, edits and deletes rules.
+   - [ ] Given a rule list that makes the site unusable, then the owner can delete rules with `wp performant-redirects delete`, with the screen, or by deactivating the plugin (which keeps data), and a deactivated plugin redirects nothing.
+8. **F8 WP-CLI:** `wp performant-redirects list|add|delete|import|export|log|log clear|prune`.
+   - [ ] Given `add /a /b --kind=301`, then the same checks as F1 and F3 apply and a refusal exits non-zero with the message.
+   - [ ] Given `import file.csv --dry-run`, then the report of F6 prints and nothing is saved.
+   - [ ] Given `log --limit=20 --format=json`, then the top 20 addresses by hits print; `log clear` and `prune` do batch deletes with a progress bar.
+   - [ ] Given import of a file larger than the admin limit, then it works (only the rule cap applies).
+9. **F9 Other plugins:**
+   - [ ] Given Broken Link Checker (or any plugin) links to `admin.php?page=performant-redirects&add_source=/old&add_target=/new`, when a signed-in administrator opens it, then the add form opens pre-filled and escaped, and nothing is saved until Save is pressed; with a user who lacks the capability, 403.
+   - [ ] Given an SEO plugin's redirect module is active (detected; §15 item 2), then our screen shows one line, "Another plugin also redirects on this site (name)", and nothing else changes; given both have a rule for one address, the one that runs first wins and the other never runs.
+
+## 9. Design
+
+- **Components** (one class each):
+  1. `Bootstrap`: constants, autoloader, requirement check (CORE C1).
+  2. `Normalizer`: turns a path or URL into the one stored form (decode, lowercase, no trailing slash, strip install folder, drop query).
+  3. `RuleStore`: the rules table: add, update, delete, count, the one lookup, the 10,000-rule cap.
+  4. `Matcher`: builds the lookup keys for a request (the exact key and one key per parent path for wildcards) and picks the winner.
+  5. `Target`: builds the final address from rule and remainder; keeps the host from the rule (Must never 6).
+  6. `Guard`: protected sources, loop and chain detection, the "live page" warning.
+  7. `RequestHandler`: the two hooks, the kill switch, the method check, sends the redirect or the 410.
+  8. `NotFoundLog`: the upsert, ignore list, cap, referrer host.
+  9. `LogPruner`: retention and "Clear log" as batched jobs (CORE C5).
+  10. `CsvPorter`: export, import check, batched import.
+  11. `RulesScreen`: list table, add and edit form, settings, Tools tab (CORE C3).
+  12. `LogScreen`: the 404 table and its actions.
+  13. `RestApi`: the routes (CORE C4).
+  14. `Cli`: the WP-CLI commands.
+  15. `Companions`: detect another redirect module; the pre-fill address.
+  16. `Lifecycle` and `Privacy`: create and verify the table, migrations, uninstall, privacy-policy text (CORE C12, C13).
+- **Hooks used:** `template_redirect` at priority 5 for rules, and at priority 11 for the log (after WordPress's own old-slug and canonical guesses at 10, so a request they redirect is neither redirected twice nor logged). Both run only when `is_404()` is true and the request is `GET` or `HEAD`, and not for admin, login, cron, REST or Ajax requests. Nothing else is hooked on the front end.
+- **Matching.** The request path is normalised by `Normalizer`: URL-decoded once, lower-cased (multibyte), trailing slash removed, the folder of a subdirectory install removed, query string removed and kept aside. The lookup key is a hash of `(match, path)`. One query: `SELECT … WHERE lookup_key IN (hash(exact, path), hash(wildcard, /a/b/), hash(wildcard, /a/), hash(wildcard, /) …)`, at most 12 keys (deeper paths use the deepest 12 parent prefixes). Exact beats wildcard; the longest prefix wins.
+- **Data.**
+
+| Setting / stored data | Where stored | Default | Removed on uninstall? |
+| --- | --- | --- | --- |
+| Rules: id, `lookup_key` (char 40, unique), `source` (varchar 1000), `match` (exact or wildcard), `target` (varchar 2000), `kind` (301, 302, 307, 410), `created` | table `{prefix}perfredir_rules`, unique index on `lookup_key` | empty | yes, unless "keep data" |
+| 404 log: id, `address_key` (char 40, unique), `address` (varchar 255, path only), `referrer_host` (varchar 191, the latest), `hits` (int), `first_seen`, `last_seen` | table `{prefix}perfredir_log`, unique index on `address_key`, index on `last_seen` and on `hits` | empty | yes, unless "keep data" |
+| Settings: retention days (7, 30, 90), ignore list (extensions and paths), keep data on uninstall | one option `perfredir_settings`, autoload `no` | 30 days; images, scripts, styles, fonts, `favicon.ico`, `robots.txt`, `apple-touch-icon*`; off | yes |
+| Log row count | option `perfredir_log_rows`, autoload `no` | 0 | yes |
+| Prune job | one scheduled event, daily | on while the log has rows | yes |
+
+  Autoloaded data added: none (STANDARDS §4.3).
+- **REST** (`performant-redirects/v1`; all `manage_options` and a REST nonce): `GET/POST /rules`, `PUT/DELETE /rules/{id}`, `POST /rules/{id}/flatten` (point a chain to its end), `GET /log`, `DELETE /log` and `DELETE /log/{id}`, `POST /log/{id}/ignore`, `POST /import/check`, `POST /import`, `GET /export`. Responses use CORE C4's error shape.
+- **Developer hooks:** filter `perfredir_is_protected_path( bool $protected, string $path )`; filter `perfredir_log_enabled( bool )`; filter `perfredir_ignore_path( bool, string $path )`; action `perfredir_rule_matched( array $rule, string $path )` (no personal data passed).
+- **Admin UI:** one submenu under Tools, "Redirects", with tabs Rules, 404 log, Tools (import, export), Settings. Native list tables (50 per page). Empty states: Rules ("No redirects yet. Add one, or import a CSV."), log (F4). Error states show the cause and fix. A short note names the page-cache limit (§11).
+- **Component → flows map** (QUALITY.md §8, item 6):
+
+| Component (path) | Flows (§8) | Roles |
+| --- | --- | --- |
+| `src/Normalizer`, `src/Matcher`, `src/Target` | F1, F2 | administrator; visitor (logged out) |
+| `src/RuleStore`, `src/Guard` | F1, F3, F6 | administrator |
+| `src/RequestHandler` | F1, F2, F4, F7 | visitor, administrator |
+| `src/NotFoundLog`, `src/LogPruner` | F4, F5 | visitor, administrator |
+| `src/CsvPorter` | F6 | administrator |
+| `src/RulesScreen`, `src/LogScreen`, `src/RestApi` | F1, F3, F4, F6, F9 | administrator; editor (denied) |
+| `src/Cli` | F8, F3, F6 | WP-CLI |
+| `src/Companions` | F9 | administrator |
+| `src/Lifecycle`, `src/Privacy` | §14, F7 | administrator |
+
+## 10. Performance budget
+
+| Context | Budget | How measured |
+| --- | --- | --- |
+| Front-end page that loads normally (active vs inactive) | +0 queries, 0 bytes of our output, 0 bytes autoloaded; only two hook registrations | QUALITY.md §5 PR gate |
+| A request answered 404, no rule matches | ≤ 3 added queries: 1 rule lookup, 1 log upsert, and 1 row-count read when the cap is near (skipped at under 90% of the cap); no remote call | a test counting queries on a 404 |
+| A request that a rule redirects | 1 added query (the lookup), no write | a test counting queries |
+| 404 request, log full | the same as a 404 with no log write: 1 added query | a test with 2,000 rows |
+| Rule lookup time on the large fixture (10,000 rules, 2,000 log rows) | recorded; judged nightly (row 109): the target is under 5 ms for the lookup | nightly large-fixture run |
+| Our admin screens | ≤ 12 queries per screen on the large fixture; the log and rule lists paginate at 50 | QUALITY.md §5 |
+| Background work | prune and clear in batches of ≤ 500 rows, ≤ 20 seconds each (STANDARDS §4.4); import batches of 500 | job test |
+
+## 11. Compatibility
+
+- WordPress 6.8, PHP 8.0 and the matrix in `research/PRODUCTION_PROFILE.md`.
+- **Page caches and CDNs** answer before PHP runs: a rule added after a page was cached may not apply until that cache is cleared; a 404 that a cache serves is not logged. The Rules screen says this. Browsers keep a 301 for a long time: deleting a 301 rule does not remove it from a visitor's browser; the screen says this next to the delete action.
+- **Alongside:** other redirect plugins and SEO plugins' redirect modules (F9); WPML and Polylang (language prefixes are part of the path); caching plugins; Broken Link Checker (§13 and F9).
+- **Multisite:** active per site, with its own tables and settings (created on `wp_initialize_site`, removed on `wp_uninitialize_site`, STANDARDS §5.5). Network-activation allowed; there is no network-wide rule list in v0.1. A subdirectory or subdomain network is matched by the site's own path.
+- Block editor, classic editor, shortcodes and widgets: not used. WooCommerce: nothing to do with its data; product and category addresses are ordinary addresses.
+
+## 12. Tests that prove it
+
+| Pain # / flow # | Test (type, file) | Passes when |
+| --- | --- | --- |
+| Must never 1, §10 | integration, `tests/integration/QueryBudgetTest` | a normal page and a front page add 0 queries; a matched 404 adds 1; an unmatched 404 adds at most 3 |
+| P1, F1 | integration, `RequestHandlerTest` | status and `Location` right for 301, 302, 307; 410 with no target; POST untouched |
+| P5, P6, F2 | unit, `NormalizerTest`, `MatcherTest` | case, trailing slash, percent-encoding, Unicode, subdirectory, longest prefix, exact beats wildcard |
+| P8, F2 | unit, `TargetTest` | the host stays the rule's for remainders `//evil.com`, `\\evil.com`, `%2F%2Fevil.com`, `http://x`, newline |
+| P2, Must never 2 | unit, `GuardTest` | every protected path refused on save, import and CLI, and ignored at run time |
+| P2, F3 | unit, `GuardTest` | direct loop, indirect loop, wildcard loop, self loop refused; a chain saved and flagged; a chain of 11 refused |
+| F3 | integration | a chain redirects once, to the next address |
+| P7, F4 | integration + schema test | one upsert; query string dropped; referrer host only; no IP, cookie or user-agent column; nothing in `$_COOKIE` is read |
+| F4 | integration | ignored extensions, POST, redirected addresses and WordPress's own guesses are not logged |
+| P4, F5 | integration | full log at 2,000: no new row, counts rise, query count unchanged; prune in batches of 500 and resumes; clear in batches |
+| F6 | unit + integration | export header and formula escaping; check report with line numbers; round trip; 2 MB refusal; 5,000 rows in batches |
+| P3, F7 | integration | constant switches off rules and log; the screen still deletes; deactivation redirects nothing |
+| F8 | WP-CLI integration | each command, exit codes, `--dry-run` |
+| F9 | integration + one Playwright spec | the pre-fill address, escaped, capability-checked; the notice beside an SEO plugin's redirect |
+| §13 | integration | the plugin makes no outside request on a page, a cron run or any admin action (STANDARDS §9.1) |
+| §14 | upgrade + uninstall test | leftover scan finds nothing after uninstall; "keep data" keeps both tables |
+| Multisite | integration on multisite | each site has its own rules and log; a new site gets tables; a deleted site loses them |
+
+Edge cases to test: empty log; empty rule list; a source with a space, a plus sign, an ampersand or a trailing dot; a very long path (over 255 characters is stored cut, and the cut address is never redirected from); a target with its own query string; a rule whose source is later made a page; a request with a referrer that is not a URL; WPML-style `/fr/old`; a rule list of 10,000; concurrency of two bots hitting one new address (upsert is atomic); the user with `edit_posts` but not `manage_options`.
+
+## 13. Privacy, security and outside connections
+
+- **Outside requests: none.** No feature makes one. The readme's "External services" section says so.
+- **Personal data.** The 404 log stores a requested path, which a visitor chose and which may, rarely, contain personal text (for example an email address typed into a link). So: query strings are never stored; paths are cut at 255 characters; the log keeps no IP, cookie, user agent or user; the retention default is 30 days; "Clear log" is always on the screen. Because an address cannot be tied to a person, there is no exporter or eraser entry; the privacy-policy suggestion text (`wp_add_privacy_policy_content`) states what the log holds, for how long and how to clear it. The referrer host is the site that linked to a page (host only).
+- **Capability and nonce.** `manage_options` for every screen and route (the command line runs as the server user); REST uses the REST nonce; forms use `wp_nonce_field`. The pre-fill address is a GET that changes nothing. All output is escaped (`esc_url`, `esc_html`, `esc_attr`); every input is sanitised (the stored target is validated with `wp_http_validate_url` or as a path on this site). Redirects are sent with `wp_redirect` and the owner-typed host, never `wp_safe_redirect` with request-chosen text (Must never 6); the `x_redirect_by` header names the plugin.
+- **Abuse.** The log write is the cost an attacker can make us pay; the cap and the single upsert bound it (§10).
+
+## 14. Install, upgrade, deactivate, uninstall
+
+- **Install:** creates both tables with `dbDelta` and verifies them; a failure shows on our screen, never as a fatal. No notice outside our screens (design-guidance 6).
+- **Upgrade:** versioned, idempotent migrations tested from each released version (STANDARDS §5.2).
+- **Deactivate:** stops the prune event; redirects nothing; keeps all data.
+- **Uninstall:** removes both tables, the options and the scheduled event, on every site of a network, unless "keep data" is ticked. Nothing is written outside the database, so nothing else remains.
+
+## 15. Open questions
+
+1. **Parity read (developer, before building):** read Redirection's wordpress.org page and the free plugin, and update the §4 parity table where it differs (status codes, import formats, WP-CLI, hit counts).
+2. **Detecting another redirect module (developer):** how to detect the redirect modules of the larger SEO plugins without reading their data; the plugin's code or documented constants decide. If one cannot be detected reliably, show nothing for it (F9).
+3. **Measure the numbers (developer):** the 2,000-row log cap, the 10,000-rule cap and the 5 ms lookup target are starting values; confirm them on the large fixture and record the result in the first PR. Change a number only with the measurement.
+4. **Referrer host with an IP address or a very long host (developer):** store as received, cut at 191 characters; confirm that nothing identifying remains.
+5. **Which hook the 410 page uses (developer):** confirm that WordPress and the major themes keep status 410 when they render the not-found template; if a theme resets it, send the header again at the last moment.
+
+## 16. Sources
+
+- WordPress.org plugin API and review lists for the plugins in §4, checked 2026-12-25 (`research/performant-redirects.md`).
+- WordPress developer reference: `template_redirect`, `wp_redirect`, `status_header`, `wp_add_privacy_policy_content`.
+- Factory `STANDARDS.md` §3 to §5 and §9; `CORE.md` C1 to C5, C8, C12, C13; `design-guidance.md`.
