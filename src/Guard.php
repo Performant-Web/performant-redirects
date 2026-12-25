@@ -23,11 +23,12 @@ final class Guard {
 	/**
 	 * Checks a rule the owner is about to save.
 	 *
-	 * @param array<string, mixed> $rule      source, target and kind, as typed.
-	 * @param int|null             $ignore_id A stored rule being replaced by this one.
+	 * @param array<string, mixed>                  $rule      source, target and kind, as typed.
+	 * @param int|null                              $ignore_id A stored rule being replaced by this one.
+	 * @param array<int, array<string, mixed>>|null $existing  Rules to check against instead of the stored ones (a bulk import keeps them in memory).
 	 * @return array{status: string, chain: string[], message: string}
 	 */
-	public static function check( array $rule, ?int $ignore_id = null ): array {
+	public static function check( array $rule, ?int $ignore_id = null, ?array $existing = null ): array {
 		$typed = isset( $rule['source'] ) ? trim( (string) $rule['source'] ) : '';
 		$path  = Normalizer::path( $typed );
 		$wild  = '/*' === substr( $path, -2 );
@@ -42,7 +43,7 @@ final class Guard {
 			'kind'   => isset( $rule['kind'] ) ? (int) $rule['kind'] : 301,
 		);
 		$stored    = array_filter(
-			self::all_rules(),
+			null === $existing ? self::all_rules() : $existing,
 			static function ( $row ) use ( $ignore_id ) {
 				return null === $ignore_id || $row['id'] !== (int) $ignore_id;
 			}
@@ -296,7 +297,7 @@ final class Guard {
 	 *
 	 * @return array<int, array<string, mixed>>
 	 */
-	private static function all_rules(): array {
+	public static function all_rules(): array {
 		$all  = array();
 		$page = 1;
 		do {
