@@ -1,0 +1,169 @@
+<?php
+/**
+ * RequestHandler: a rule applies on a 404 only (SPEC §12 P1, F1, F2, F7).
+ *
+ * @package Performant\Redirects
+ */
+
+namespace Performant\Redirects\Tests;
+
+use Performant\Redirects\Lifecycle;
+use Performant\Redirects\Matcher;
+use Performant\Redirects\RequestHandler;
+use Performant\Redirects\RuleStore;
+use WP_UnitTestCase;
+
+/**
+ * Covers src/RequestHandler.php.
+ */
+class RequestHandlerTest extends WP_UnitTestCase {
+
+	/**
+	 * Redirects seen: status and location.
+	 *
+	 * @var array<int, array{0: int, 1: string}>
+	 */
+	private array $sent = array();
+
+	/**
+	 * Status codes sent by status_header().
+	 *
+	 * @var int[]
+	 */
+	private array $codes = array();
+
+	public function set_up() {
+		parent::set_up();
+		remove_filter( 'query', array( $this, '_create_temporary_tables' ) );
+		remove_filter( 'query', array( $this, '_drop_temporary_tables' ) );
+		$this->drop_tables();
+		Lifecycle::install_site();
+		update_option( 'home', 'http://example.test' );
+		$this->sent                 = array();
+		$this->codes                = array();
+		RequestHandler::$terminator = '__return_null';
+		add_filter(
+			'wp_redirect',
+			function ( $location, $status ) {
+				$this->sent[] = array( (int) $status, (string) $location );
+				return false;
+			},
+			10,
+			2
+		);
+		add_filter(
+			'status_header',
+			function ( $header, $code ) {
+				$this->codes[] = (int) $code;
+				return $header;
+			},
+			1,
+			2
+		);
+	}
+
+	public function tear_down() {
+		RequestHandler::$terminator = null;
+		$_SERVER['REQUEST_METHOD']  = 'GET';
+		$this->drop_tables();
+		parent::tear_down();
+	}
+
+	private function drop_tables(): void {
+		global $wpdb;
+		foreach ( Lifecycle::table_names() as $table ) {
+			$wpdb->query( "DROP TABLE IF EXISTS `{$table}`" ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.DirectDatabaseQuery
+		}
+		delete_option( Lifecycle::VERSION_OPTION );
+	}
+
+	private function rule( string $source, string $target, int $kind = 301 ): void {
+		$this->assertNotWPError( RuleStore::add( compact( 'source', 'target', 'kind' ) ) );
+	}
+
+	private function visit( string $uri ): void {
+		$this->go_to( 'http://example.test' . $uri );
+		RequestHandler::handle();
+	}
+
+	public function test_each_kind_redirects_with_its_status() {
+		foreach ( array( 301, 302, 307 ) as $kind ) {
+			$this->sent = array();
+			$this->rule( '/old-' . $kind, '/new-page', $kind );
+			$this->visit( '/old-' . $kind );
+			$this->assertSame( array( array( $kind, 'http://example.test/new-page' ) ), $this->sent );
+		}
+	}
+
+	public function test_410_sends_gone_and_no_location() {
+		$this->rule( '/gone', '', 410 );
+		$this->visit( '/gone' );
+		$this->assertSame( array(), $this->sent );
+		$this->assertContains( 410, $this->codes );
+	}
+
+	public function test_case_and_trailing_slash_match() {
+		$this->rule( '/Old-Page', '/new-page' );
+		$this->visit( '/old-page/' );
+		$this->assertSame( 'http://example.test/new-page', $this->sent[0][1] );
+	}
+
+	public function test_wildcard_and_query_string() {
+		$this->rule( '/blog/*', '/news/*' );
+		$this->visit( '/blog/2020/a-post?a=1' );
+		$this->assertSame( 'http://example.test/news/2020/a-post?a=1', $this->sent[0][1] );
+	}
+
+	public function test_subdirectory_install() {
+		update_option( 'home', 'http://example.test/shop' );
+		$this->rule( '/old', '/new' );
+		$this->go_to( 'http://example.test/shop/old' );
+		RequestHandler::handle();
+		$this->assertSame( 'http://example.test/shop/new', $this->sent[0][1] );
+	}
+
+	public function test_post_gets_the_normal_404() {
+		$this->rule( '/old-page', '/new-page' );
+		$_SERVER['REQUEST_METHOD'] = 'POST';
+		$this->visit( '/old-page' );
+		$this->assertSame( array(), $this->sent );
+	}
+
+	public function test_protected_source_written_straight_into_the_table_does_nothing() {
+		global $wpdb;
+		$this->rule( '/placeholder', '/x' );
+		$table = Lifecycle::table_names()[0];
+		$row   = $wpdb->get_row( "SELECT * FROM `{$table}` LIMIT 1", ARRAY_A ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.DirectDatabaseQuery
+		$wpdb->update( // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+			$table,
+			array(
+				'source'     => '/wp-login.php',
+				'lookup_key' => Matcher::key( 'exact', '/wp-login.php' ),
+			),
+			array( 'id' => $row['id'] )
+		); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+		$this->visit( '/wp-login.php' );
+		$this->assertSame( array(), $this->sent );
+	}
+
+	public function test_a_rule_applies_on_the_very_next_request() {
+		$this->visit( '/fresh' );
+		$this->assertSame( array(), $this->sent );
+		$this->rule( '/fresh', '/there' );
+		$this->visit( '/fresh' );
+		$this->assertCount( 1, $this->sent );
+	}
+
+	/**
+	 * The kill switch stops every rule.
+	 *
+	 * @runInSeparateProcess
+	 * @preserveGlobalState disabled
+	 */
+	public function test_kill_switch() {
+		define( 'PERFORMANT_REDIRECTS_DISABLE', true ); // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedConstantFound -- The plugin's own constant.
+		$this->rule( '/old-page', '/new-page' );
+		$this->visit( '/old-page' );
+		$this->assertSame( array(), $this->sent );
+	}
+}
