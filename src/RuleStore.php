@@ -1,0 +1,361 @@
+<?php
+/**
+ * The rules table: add, update, delete, get, count, list and the one lookup (SPEC §9 Data, F1).
+ *
+ * @package Performant\Redirects
+ */
+
+// Every query here reads or writes our own table, whose name comes from Lifecycle, never from a request.
+// phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQL.NotPrepared
+
+namespace Performant\Redirects;
+
+use WP_Error;
+
+/**
+ * Stores rules. It does not look for loops or chains: Guard does, before a caller saves.
+ */
+final class RuleStore {
+
+	/**
+	 * The most rules a site can hold (SPEC §7).
+	 */
+	public const MAX_RULES = 10000;
+
+	/**
+	 * The redirect kinds v0.1 accepts.
+	 */
+	public const KINDS = array( 301, 302, 307, 410 );
+
+	/**
+	 * Test-only seam: a lower cap. Null means MAX_RULES.
+	 *
+	 * @var int|null
+	 */
+	public static $cap_override = null;
+
+	/**
+	 * Add a rule.
+	 *
+	 * @param array{source: string, target: string, kind: int} $input What the owner typed.
+	 * @return int|WP_Error The new rule's id.
+	 */
+	public static function add( array $input ) {
+		$checked = self::prepare_row( $input, 0 );
+		if ( is_wp_error( $checked ) ) {
+			return $checked;
+		}
+		$count = self::count();
+		if ( is_wp_error( $count ) ) {
+			return $count;
+		}
+		$cap = null === self::$cap_override ? self::MAX_RULES : self::$cap_override;
+		if ( $count >= $cap ) {
+			return new WP_Error(
+				'perfredir_rule_cap',
+				/* translators: %s: the highest number of rules. */
+				sprintf( __( 'A site can have up to %s redirects. Export your rules from the Tools tab, then delete the ones you no longer need.', 'performant-redirects' ), number_format_i18n( $cap ) )
+			);
+		}
+
+		global $wpdb;
+		$checked['created'] = current_time( 'mysql', true );
+		if ( false === $wpdb->insert( self::table(), $checked, array( '%s', '%s', '%s', '%s', '%d', '%s' ) ) ) {
+			return new WP_Error( 'perfredir_db', __( 'The redirect could not be saved.', 'performant-redirects' ) );
+		}
+
+		return (int) $wpdb->insert_id;
+	}
+
+	/**
+	 * Change a rule.
+	 *
+	 * @param int                                              $id    The rule's id.
+	 * @param array{source: string, target: string, kind: int} $input What the owner typed.
+	 * @return true|WP_Error
+	 */
+	public static function update( $id, array $input ) {
+		$existing = self::get( $id );
+		if ( is_wp_error( $existing ) ) {
+			return $existing;
+		}
+		if ( null === $existing ) {
+			return self::not_found();
+		}
+		$checked = self::prepare_row( $input, (int) $id );
+		if ( is_wp_error( $checked ) ) {
+			return $checked;
+		}
+
+		global $wpdb;
+		$done = $wpdb->update( self::table(), $checked, array( 'id' => (int) $id ), array( '%s', '%s', '%s', '%s', '%d' ), array( '%d' ) );
+		if ( false === $done ) {
+			return new WP_Error( 'perfredir_db', __( 'The redirect could not be saved.', 'performant-redirects' ) );
+		}
+
+		return true;
+	}
+
+	/**
+	 * Delete a rule.
+	 *
+	 * @param int $id The rule's id.
+	 * @return true|WP_Error
+	 */
+	public static function delete( $id ) {
+		$missing = self::missing_table();
+		if ( $missing ) {
+			return $missing;
+		}
+		global $wpdb;
+		$done = $wpdb->delete( self::table(), array( 'id' => (int) $id ), array( '%d' ) );
+
+		return $done ? true : self::not_found();
+	}
+
+	/**
+	 * One rule.
+	 *
+	 * @param int $id The rule's id.
+	 * @return array<string, mixed>|null|WP_Error Null when there is no such rule.
+	 */
+	public static function get( $id ) {
+		$missing = self::missing_table();
+		if ( $missing ) {
+			return $missing;
+		}
+		global $wpdb;
+		$row = $wpdb->get_row( $wpdb->prepare( 'SELECT * FROM ' . self::table() . ' WHERE id = %d', (int) $id ), ARRAY_A );
+
+		return is_array( $row ) ? self::typed( $row ) : null;
+	}
+
+	/**
+	 * How many rules there are.
+	 *
+	 * @return int|WP_Error
+	 */
+	public static function count() {
+		$missing = self::missing_table();
+		if ( $missing ) {
+			return $missing;
+		}
+		global $wpdb;
+
+		return (int) $wpdb->get_var( 'SELECT COUNT(*) FROM ' . self::table() );
+	}
+
+	/**
+	 * One page of rules, newest first.
+	 *
+	 * @param int    $page     Page number, from 1.
+	 * @param int    $per_page Rules per page.
+	 * @param string $search   Text to find in a source or a target.
+	 * @return array{rows: array<int, array<string, mixed>>, total: int}|WP_Error
+	 */
+	public static function list( $page, $per_page = 50, $search = '' ) {
+		$missing = self::missing_table();
+		if ( $missing ) {
+			return $missing;
+		}
+		global $wpdb;
+		$per_page = max( 1, (int) $per_page );
+		$offset   = ( max( 1, (int) $page ) - 1 ) * $per_page;
+		$like     = '%' . $wpdb->esc_like( (string) $search ) . '%';
+		$where    = '' === (string) $search ? '1=1' : $wpdb->prepare( '(source LIKE %s OR target LIKE %s)', $like, $like );
+
+		$total = (int) $wpdb->get_var( 'SELECT COUNT(*) FROM ' . self::table() . " WHERE {$where}" );
+		$rows  = $wpdb->get_results(
+			$wpdb->prepare( 'SELECT * FROM ' . self::table() . " WHERE {$where} ORDER BY id DESC LIMIT %d OFFSET %d", $per_page, $offset ),
+			ARRAY_A
+		);
+
+		return array(
+			'rows'  => array_map( array( self::class, 'typed' ), (array) $rows ),
+			'total' => $total,
+		);
+	}
+
+	/**
+	 * The one lookup: every rule stored under any of these keys. Never an error: a visitor must not see one.
+	 *
+	 * @param string[] $keys From Matcher::keys().
+	 * @return array<int, array<string, mixed>>
+	 */
+	public static function find( array $keys ): array {
+		$keys = array_slice( array_values( array_map( 'strval', $keys ) ), 0, Matcher::MAX_KEYS );
+		if ( array() === $keys ) {
+			return array();
+		}
+		global $wpdb;
+		$marks = implode( ', ', array_fill( 0, count( $keys ), '%s' ) );
+		$was   = $wpdb->suppress_errors( true );
+		$rows  = $wpdb->get_results( $wpdb->prepare( 'SELECT * FROM ' . self::table() . " WHERE lookup_key IN ({$marks})", $keys ), ARRAY_A ); // phpcs:ignore WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare -- The %s marks are built above, one per key.
+		$wpdb->suppress_errors( $was );
+
+		return is_array( $rows ) ? array_map( array( self::class, 'typed' ), $rows ) : array();
+	}
+
+	/**
+	 * Checks an input and returns the columns to write, or the reason it is refused.
+	 *
+	 * @param array<string, mixed> $input      What the owner typed.
+	 * @param int                  $exclude_id A rule that may keep its own key (the one being updated), or 0.
+	 * @return array<string, mixed>|WP_Error
+	 */
+	private static function prepare_row( array $input, $exclude_id ) {
+		$missing = self::missing_table();
+		if ( $missing ) {
+			return $missing;
+		}
+		$source = self::parse_source( isset( $input['source'] ) ? (string) $input['source'] : '' );
+		if ( is_wp_error( $source ) ) {
+			return $source;
+		}
+		$kind   = isset( $input['kind'] ) ? (int) $input['kind'] : 0;
+		$target = self::check_target( isset( $input['target'] ) ? trim( (string) $input['target'] ) : '', $kind, 'wildcard' === $source['match'] );
+		if ( is_wp_error( $target ) ) {
+			return $target;
+		}
+		$key  = Matcher::key( $source['match'], $source['key_path'] );
+		$twin = self::id_for_key( $key );
+		if ( $twin && $twin !== $exclude_id ) {
+			return new WP_Error(
+				'perfredir_duplicate',
+				__( 'There is already a redirect for this address.', 'performant-redirects' ),
+				array( 'id' => $twin )
+			);
+		}
+
+		return array(
+			'lookup_key' => $key,
+			'source'     => $source['source'],
+			'match'      => $source['match'],
+			'target'     => $target,
+			'kind'       => $kind,
+		);
+	}
+
+	/**
+	 * Reads what the owner typed as a source.
+	 *
+	 * @param string $typed A path or a full URL on this site; a path may end in "/*".
+	 * @return array{source: string, match: string, key_path: string}|WP_Error
+	 */
+	private static function parse_source( $typed ) {
+		$typed = trim( $typed );
+		if ( '' === $typed ) {
+			return new WP_Error( 'perfredir_empty_source', __( 'Enter the address to redirect.', 'performant-redirects' ) );
+		}
+		if ( Normalizer::is_other_host( $typed ) ) {
+			return new WP_Error( 'perfredir_other_host', __( 'A redirect can only start from an address on this site.', 'performant-redirects' ) );
+		}
+		$path = Normalizer::path( $typed );
+		if ( '/' === $path ) {
+			return new WP_Error( 'perfredir_empty_source', __( 'The home page cannot be redirected. Enter another address.', 'performant-redirects' ) );
+		}
+		$wildcard = '/*' === substr( $path, -2 );
+		$body     = $wildcard ? substr( $path, 0, -2 ) : $path;
+		if ( false !== strpos( $body, '*' ) || ( ! $wildcard && false !== strpos( $path, '*' ) ) ) {
+			return new WP_Error( 'perfredir_bad_wildcard', __( 'A wildcard goes after a slash, like /blog/*', 'performant-redirects' ) );
+		}
+		if ( strlen( $path ) > 1000 ) {
+			return new WP_Error( 'perfredir_source_too_long', __( 'That address is too long.', 'performant-redirects' ) );
+		}
+
+		return array(
+			'source'   => $path,
+			'match'    => $wildcard ? 'wildcard' : 'exact',
+			'key_path' => $wildcard ? Matcher::wildcard_prefix( $path ) : $path,
+		);
+	}
+
+	/**
+	 * Checks the kind and the target together.
+	 *
+	 * @param string $target   The target as typed.
+	 * @param int    $kind     The status code.
+	 * @param bool   $wildcard Whether the rule's source is a wildcard.
+	 * @return string|WP_Error The target to store ('' for 410).
+	 */
+	private static function check_target( $target, $kind, $wildcard ) {
+		if ( ! in_array( $kind, self::KINDS, true ) ) {
+			return new WP_Error( 'perfredir_bad_kind', __( 'Choose 301, 302, 307 or 410.', 'performant-redirects' ) );
+		}
+		if ( 410 === $kind ) {
+			return '';
+		}
+		if ( '' === $target ) {
+			return new WP_Error( 'perfredir_missing_target', __( 'Enter where this address should go.', 'performant-redirects' ) );
+		}
+		$is_url  = 1 === preg_match( Normalizer::URL_PREFIX, $target );
+		$is_path = '/' === substr( $target, 0, 1 ) && 1 !== preg_match( '#^/[/\\\\]#', $target );
+		if ( ( $is_url && ! wp_http_validate_url( $target ) ) || ( ! $is_url && ! $is_path ) ) {
+			return new WP_Error( 'perfredir_bad_target', __( 'The target must be a full web address or a path starting with a slash.', 'performant-redirects' ) );
+		}
+		if ( ! $wildcard && false !== strpos( $target, '*' ) ) {
+			return new WP_Error( 'perfredir_bad_target', __( 'A * in the target only works when the address to redirect ends in /*', 'performant-redirects' ) );
+		}
+		if ( strlen( $target ) > 2000 ) {
+			return new WP_Error( 'perfredir_target_too_long', __( 'The target is too long.', 'performant-redirects' ) );
+		}
+
+		return $target;
+	}
+
+	/**
+	 * The id of the rule stored under a key, or 0.
+	 *
+	 * @param string $key A lookup key.
+	 * @return int
+	 */
+	private static function id_for_key( $key ) {
+		global $wpdb;
+
+		return (int) $wpdb->get_var( $wpdb->prepare( 'SELECT id FROM ' . self::table() . ' WHERE lookup_key = %s', $key ) );
+	}
+
+	/**
+	 * Gives a database row its numeric types.
+	 *
+	 * @param array<string, mixed> $row A row as the database returned it.
+	 * @return array<string, mixed>
+	 */
+	private static function typed( array $row ) {
+		$row['id']   = (int) $row['id'];
+		$row['kind'] = (int) $row['kind'];
+
+		return $row;
+	}
+
+	/**
+	 * An error when the rules table is not there, so a caller never gets a database error.
+	 *
+	 * @return WP_Error|null
+	 */
+	private static function missing_table() {
+		if ( in_array( self::table(), Lifecycle::table_errors(), true ) ) {
+			return new WP_Error( 'perfredir_no_table', __( 'The redirects table is missing. Deactivate and activate the plugin to create it again.', 'performant-redirects' ) );
+		}
+
+		return null;
+	}
+
+	/**
+	 * The error for a rule that is not there.
+	 *
+	 * @return WP_Error
+	 */
+	private static function not_found() {
+		return new WP_Error( 'perfredir_not_found', __( 'That redirect no longer exists.', 'performant-redirects' ) );
+	}
+
+	/**
+	 * The rules table's name on this site.
+	 *
+	 * @return string
+	 */
+	private static function table() {
+		return Lifecycle::table_names()[0];
+	}
+}
