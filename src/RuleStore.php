@@ -204,6 +204,29 @@ final class RuleStore {
 	 * @return array<string, mixed>|WP_Error
 	 */
 	private static function prepare_row( array $input, $exclude_id ) {
+		$row = self::validate( $input );
+		if ( is_wp_error( $row ) ) {
+			return $row;
+		}
+		$twin = self::id_for_key( $row['lookup_key'] );
+		if ( $twin && $twin !== $exclude_id ) {
+			return new WP_Error(
+				'perfredir_duplicate',
+				__( 'There is already a redirect for this address.', 'performant-redirects' ),
+				array( 'id' => $twin )
+			);
+		}
+
+		return $row;
+	}
+
+	/**
+	 * Checks an input the way add() does, without looking for an existing rule at the same address.
+	 *
+	 * @param array<string, mixed> $input What the owner typed.
+	 * @return array<string, mixed>|WP_Error The columns to write (with the lookup key), or the reason it is refused.
+	 */
+	public static function validate( array $input ) {
 		$missing = self::missing_table();
 		if ( $missing ) {
 			return $missing;
@@ -217,18 +240,9 @@ final class RuleStore {
 		if ( is_wp_error( $target ) ) {
 			return $target;
 		}
-		$key  = Matcher::key( $source['match'], $source['key_path'] );
-		$twin = self::id_for_key( $key );
-		if ( $twin && $twin !== $exclude_id ) {
-			return new WP_Error(
-				'perfredir_duplicate',
-				__( 'There is already a redirect for this address.', 'performant-redirects' ),
-				array( 'id' => $twin )
-			);
-		}
 
 		return array(
-			'lookup_key' => $key,
+			'lookup_key' => Matcher::key( $source['match'], $source['key_path'] ),
 			'source'     => $source['source'],
 			'match'      => $source['match'],
 			'target'     => $target,
