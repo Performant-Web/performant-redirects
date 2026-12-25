@@ -1,0 +1,215 @@
+<?php
+/**
+ * Tables, schema version, deactivation and per-site tables on multisite.
+ *
+ * @package Performant\Redirects
+ */
+
+namespace Performant\Redirects;
+
+use WP_Site;
+
+/**
+ * Creates and verifies the two tables (SPEC §9 Data, §14). Nothing here runs on a front-end page load.
+ */
+final class Lifecycle {
+
+	/**
+	 * The schema version of this code. Raise it, and add a step to install_site(), when a table changes.
+	 */
+	public const DB_VERSION = '1';
+
+	/**
+	 * Option holding the installed schema version (autoload no).
+	 */
+	public const VERSION_OPTION = 'perfredir_db_version';
+
+	/**
+	 * The daily prune event; the LogPruner schedules it.
+	 */
+	public const PRUNE_HOOK = 'perfredir_prune';
+
+	/**
+	 * Options this plugin keeps on a site (SPEC §9 Data).
+	 */
+	private const OPTIONS = array( self::VERSION_OPTION, 'perfredir_settings', 'perfredir_log_rows' );
+
+	/**
+	 * Hook the admin-only upgrade check and the multisite site events.
+	 */
+	public static function register(): void {
+		add_action( 'admin_init', array( self::class, 'maybe_upgrade' ) );
+		add_action( 'wp_initialize_site', array( self::class, 'initialize_site' ), 900 );
+		add_action( 'wp_uninitialize_site', array( self::class, 'uninitialize_site' ), 900 );
+	}
+
+	/**
+	 * Plugin activation: create the tables here, or on every site for a network activation.
+	 *
+	 * @param bool $network_wide Whether it is a network activation.
+	 */
+	public static function activate( $network_wide = false ): void {
+		self::for_each_site( $network_wide, array( self::class, 'install_site' ) );
+	}
+
+	/**
+	 * Plugin deactivation: stop the prune event, keep all data.
+	 *
+	 * @param bool $network_wide Whether it is a network deactivation.
+	 */
+	public static function deactivate( $network_wide = false ): void {
+		self::for_each_site(
+			$network_wide,
+			static function (): void {
+				wp_clear_scheduled_hook( self::PRUNE_HOOK );
+			}
+		);
+	}
+
+	/**
+	 * Run the migrations when the stored version is lower than the code's. Admin only.
+	 */
+	public static function maybe_upgrade(): void {
+		if ( version_compare( (string) get_option( self::VERSION_OPTION, '0' ), self::DB_VERSION, '<' ) ) {
+			self::install_site();
+		}
+	}
+
+	/**
+	 * Create or update this site's tables (idempotent) and record the version when both exist.
+	 */
+	public static function install_site(): void {
+		require_once ABSPATH . 'wp-admin/includes/upgrade.php';
+
+		foreach ( self::schemas() as $sql ) {
+			dbDelta( $sql );
+		}
+
+		if ( array() === self::table_errors() ) {
+			update_option( self::VERSION_OPTION, self::DB_VERSION, false );
+		}
+	}
+
+	/**
+	 * Tables that should exist on this site and don't. For our screen to show; never a fatal or a notice elsewhere.
+	 *
+	 * @return string[] Table names.
+	 */
+	public static function table_errors(): array {
+		global $wpdb;
+
+		$missing = array();
+		foreach ( self::table_names() as $table ) {
+			$found = $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $wpdb->esc_like( $table ) ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- A schema check, run on our screens and at install only.
+			if ( $found !== $table ) {
+				$missing[] = $table;
+			}
+		}
+		return $missing;
+	}
+
+	/**
+	 * A new site on a network that has the plugin network-active gets its tables.
+	 *
+	 * @param WP_Site $new_site The new site.
+	 */
+	public static function initialize_site( $new_site ): void {
+		require_once ABSPATH . 'wp-admin/includes/plugin.php';
+		if ( ! is_plugin_active_for_network( plugin_basename( PERFREDIR_FILE ) ) ) {
+			return;
+		}
+		switch_to_blog( (int) $new_site->blog_id );
+		self::install_site();
+		restore_current_blog();
+	}
+
+	/**
+	 * A deleted site loses its two tables and its options.
+	 *
+	 * @param WP_Site $old_site The site being deleted.
+	 */
+	public static function uninitialize_site( $old_site ): void {
+		global $wpdb;
+
+		switch_to_blog( (int) $old_site->blog_id );
+		foreach ( self::table_names() as $table ) {
+			$wpdb->query( "DROP TABLE IF EXISTS `{$table}`" ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.SchemaChange, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Our own table names, the site is being deleted.
+		}
+		foreach ( self::OPTIONS as $option ) {
+			delete_option( $option );
+		}
+		restore_current_blog();
+	}
+
+	/**
+	 * The two table names for the current site.
+	 *
+	 * @return string[]
+	 */
+	public static function table_names(): array {
+		global $wpdb;
+		return array( $wpdb->prefix . 'perfredir_rules', $wpdb->prefix . 'perfredir_log' );
+	}
+
+	/**
+	 * The CREATE TABLE statements for the current site, in the shape dbDelta needs.
+	 *
+	 * @return string[]
+	 */
+	private static function schemas(): array {
+		global $wpdb;
+
+		$charset             = $wpdb->get_charset_collate();
+		list( $rules, $log ) = self::table_names();
+
+		return array(
+			"CREATE TABLE {$rules} (
+  id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+  lookup_key char(40) NOT NULL,
+  source varchar(1000) NOT NULL,
+  `match` varchar(8) NOT NULL,
+  target varchar(2000) NOT NULL,
+  kind smallint(5) unsigned NOT NULL,
+  created datetime NOT NULL,
+  PRIMARY KEY  (id),
+  UNIQUE KEY lookup_key (lookup_key)
+) {$charset};",
+			"CREATE TABLE {$log} (
+  id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+  address_key char(40) NOT NULL,
+  address varchar(255) NOT NULL,
+  referrer_host varchar(191) NULL,
+  hits int(10) unsigned NOT NULL,
+  first_seen datetime NOT NULL,
+  last_seen datetime NOT NULL,
+  PRIMARY KEY  (id),
+  UNIQUE KEY address_key (address_key),
+  KEY last_seen (last_seen),
+  KEY hits (hits)
+) {$charset};",
+		);
+	}
+
+	/**
+	 * Run a callback on this site, or on every site for a network-wide action.
+	 *
+	 * @param bool     $network_wide Whether to visit every site.
+	 * @param callable $callback     What to run on each site.
+	 */
+	private static function for_each_site( $network_wide, callable $callback ): void {
+		if ( ! is_multisite() || ! $network_wide ) {
+			$callback();
+			return;
+		}
+		foreach ( get_sites(
+			array(
+				'fields' => 'ids',
+				'number' => 0,
+			)
+		) as $site_id ) { // phpcs:ignore WordPress.WP.PostsPerPage.posts_per_page_number -- Every site, once, at activation.
+			switch_to_blog( (int) $site_id );
+			$callback();
+			restore_current_blog();
+		}
+	}
+}

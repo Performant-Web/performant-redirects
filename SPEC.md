@@ -223,6 +223,7 @@ v0.1 takes A. A source that belongs to a live page is shown a warning on save: "
 | Rules: id, `lookup_key` (char 40, unique), `source` (varchar 1000), `match` (exact or wildcard), `target` (varchar 2000), `kind` (301, 302, 307, 410), `created` | table `{prefix}perfredir_rules`, unique index on `lookup_key` | empty | yes, unless "keep data" |
 | 404 log: id, `address_key` (char 40, unique), `address` (varchar 255, path only), `referrer_host` (varchar 191, the latest), `hits` (int), `first_seen`, `last_seen` | table `{prefix}perfredir_log`, unique index on `address_key`, index on `last_seen` and on `hits` | empty | yes, unless "keep data" |
 | Settings: retention days (7, 30, 90), ignore list (extensions and paths), keep data on uninstall | one option `perfredir_settings`, autoload `no` | 30 days; images, scripts, styles, fonts, `favicon.ico`, `robots.txt`, `apple-touch-icon*`; off | yes |
+| Schema version | option `perfredir_db_version`, autoload `no`, read only on activation and `admin_init` | not set | yes |
 | Log row count | option `perfredir_log_rows`, autoload `no` | 0 | yes |
 | Prune job | one scheduled event, daily | on while the log has rows | yes |
 
