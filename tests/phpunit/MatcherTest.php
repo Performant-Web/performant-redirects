@@ -1,0 +1,107 @@
+<?php
+/**
+ * Lookup keys for a request path and the winning rule (SPEC §9 Matching, F2).
+ *
+ * @package Performant\Redirects
+ */
+
+namespace Performant\Redirects\Tests;
+
+use Performant\Redirects\Matcher;
+use WP_UnitTestCase;
+
+/**
+ * Covers Matcher::key(), Matcher::keys() and Matcher::pick().
+ */
+class MatcherTest extends WP_UnitTestCase {
+
+	public function test_keys_for_a_deep_path_are_exact_then_each_parent_prefix() {
+		$this->assertSame(
+			array(
+				Matcher::key( 'exact', '/blog/2020/a-post' ),
+				Matcher::key( 'wildcard', '/blog/2020/a-post' ),
+				Matcher::key( 'wildcard', '/blog/2020' ),
+				Matcher::key( 'wildcard', '/blog' ),
+				Matcher::key( 'wildcard', '/' ),
+			),
+			Matcher::keys( '/blog/2020/a-post' )
+		);
+	}
+
+	public function test_root_path_has_exact_and_root_wildcard_keys_only() {
+		$this->assertSame(
+			array( Matcher::key( 'exact', '/' ), Matcher::key( 'wildcard', '/' ) ),
+			Matcher::keys( '/' )
+		);
+	}
+
+	public function test_twenty_segment_path_yields_twelve_keys() {
+		$path = '/' . implode( '/', range( 1, 20 ) );
+		$this->assertCount( 12, Matcher::keys( $path ) );
+	}
+
+	public function test_prefix_key_does_not_match_a_longer_word() {
+		$this->assertNotContains( Matcher::key( 'wildcard', '/blog' ), Matcher::keys( '/blogger' ) );
+	}
+
+	public function test_exact_rule_beats_wildcard() {
+		$rows = array(
+			$this->row( 'wildcard', '/blog/*' ),
+			$this->row( 'exact', '/blog/special' ),
+		);
+
+		$found = Matcher::pick( $rows, '/blog/special' );
+
+		$this->assertSame( '/blog/special', $found['rule']['source'] );
+		$this->assertSame( '', $found['remainder'] );
+	}
+
+	public function test_longest_wildcard_prefix_wins_and_remainder_is_the_rest() {
+		$rows = array(
+			$this->row( 'wildcard', '/blog/*' ),
+			$this->row( 'wildcard', '/blog/2020/*' ),
+		);
+
+		$found = Matcher::pick( $rows, '/blog/2020/x' );
+
+		$this->assertSame( '/blog/2020/*', $found['rule']['source'] );
+		$this->assertSame( 'x', $found['remainder'] );
+	}
+
+	public function test_wildcard_matches_its_own_folder_with_empty_remainder() {
+		$found = Matcher::pick( array( $this->row( 'wildcard', '/blog/*' ) ), '/blog' );
+
+		$this->assertSame( '/blog/*', $found['rule']['source'] );
+		$this->assertSame( '', $found['remainder'] );
+	}
+
+	public function test_wildcard_does_not_match_a_longer_word() {
+		$this->assertNull( Matcher::pick( array( $this->row( 'wildcard', '/blog/*' ) ), '/blogger' ) );
+	}
+
+	public function test_root_wildcard_matches_any_path_with_the_path_as_remainder() {
+		$found = Matcher::pick( array( $this->row( 'wildcard', '/*' ) ), '/a/b' );
+
+		$this->assertSame( 'a/b', $found['remainder'] );
+	}
+
+	public function test_no_rows_gives_null() {
+		$this->assertNull( Matcher::pick( array(), '/anything' ) );
+	}
+
+	/**
+	 * A rule row as RuleStore returns it: its match kind and stored source.
+	 *
+	 * @param string $type   'exact' or 'wildcard'.
+	 * @param string $source The stored source, such as '/blog/*'.
+	 * @return array
+	 */
+	private function row( $type, $source ) {
+		return array(
+			'match'  => $type,
+			'source' => $source,
+			'target' => '/new',
+			'kind'   => 301,
+		);
+	}
+}

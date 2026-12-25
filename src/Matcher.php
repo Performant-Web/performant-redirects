@@ -1,0 +1,167 @@
+<?php
+/**
+ * Builds the lookup keys for a request path and picks the rule that wins (SPEC §9 Matching, F2).
+ *
+ * @package Performant\Redirects
+ */
+
+namespace Performant\Redirects;
+
+/**
+ * Pure logic: no database access. RuleStore runs the one lookup with the keys from here.
+ */
+final class Matcher {
+
+	// SPEC §9: at most 12 keys per request, so the lookup stays one small IN (...) query.
+	const MAX_KEYS = 12;
+
+	/**
+	 * The lookup key of a rule or a request: a hash of its kind and its path (fits lookup_key char(40)).
+	 *
+	 * @param string $kind 'exact' or 'wildcard'.
+	 * @param string $path The stored path; for a wildcard, the prefix without the "/*".
+	 * @return string 40 hex characters.
+	 */
+	public static function key( $kind, $path ) {
+		return sha1( $kind . '|' . $path );
+	}
+
+	/**
+	 * The keys to look up for a normalised request path, most specific first.
+	 *
+	 * The exact key, then a wildcard key for the path itself and for each parent folder down to "/".
+	 * A deep path keeps only the first MAX_KEYS, so its shallowest folders are not looked up.
+	 *
+	 * @param string $path A normalised request path, such as "/blog/2020/a-post".
+	 * @return string[]
+	 */
+	public static function keys( $path ) {
+		$path = (string) $path;
+		$keys = array( self::key( 'exact', $path ) );
+		foreach ( self::folder_prefixes( $path ) as $prefix ) {
+			$keys[] = self::key( 'wildcard', $prefix );
+		}
+
+		return array_slice( $keys, 0, self::MAX_KEYS );
+	}
+
+	/**
+	 * The prefix a wildcard source is stored under: "/blog/*" gives "/blog", "/*" gives "/".
+	 *
+	 * @param string $source A stored wildcard source.
+	 * @return string
+	 */
+	public static function wildcard_prefix( $source ) {
+		$prefix = (string) preg_replace( '#/?\*$#', '', (string) $source );
+
+		return '' === $prefix ? '/' : $prefix;
+	}
+
+	/**
+	 * The rule that wins for a path, with what its wildcard matched.
+	 *
+	 * An exact rule beats any wildcard; between wildcards the longest prefix wins. Rows are checked
+	 * against the path again, so a hash collision cannot pick the wrong rule.
+	 *
+	 * @param array<int, array<string, mixed>> $rows Rows from the one lookup: each has 'match' ('exact' or 'wildcard') and 'source'.
+	 * @param string                           $path The normalised request path.
+	 * @return array{rule: array<string, mixed>, remainder: string}|null Null when no rule applies.
+	 */
+	public static function pick( array $rows, $path ) {
+		$path   = (string) $path;
+		$winner = null;
+		foreach ( $rows as $row ) {
+			$found = self::match_row( $row, $path );
+			if ( null !== $found && ( null === $winner || $found['specificity'] > $winner['specificity'] ) ) {
+				$winner = $found;
+			}
+		}
+
+		if ( null === $winner ) {
+			return null;
+		}
+
+		return array(
+			'rule'      => $winner['rule'],
+			'remainder' => $winner['remainder'],
+		);
+	}
+
+	/**
+	 * Whether one row applies to the path, with its specificity for the comparison in pick().
+	 *
+	 * @param array<string, mixed> $row  A rule row.
+	 * @param string               $path The normalised request path.
+	 * @return array{rule: array<string, mixed>, remainder: string, specificity: int}|null
+	 */
+	private static function match_row( array $row, $path ) {
+		if ( 'exact' === $row['match'] ) {
+			if ( $row['source'] !== $path ) {
+				return null;
+			}
+
+			return array(
+				'rule'        => $row,
+				'remainder'   => '',
+				'specificity' => PHP_INT_MAX,
+			);
+		}
+
+		$prefix    = self::wildcard_prefix( $row['source'] );
+		$remainder = self::wildcard_remainder( $prefix, $path );
+		if ( null === $remainder ) {
+			return null;
+		}
+
+		return array(
+			'rule'        => $row,
+			'remainder'   => $remainder,
+			'specificity' => strlen( $prefix ),
+		);
+	}
+
+	/**
+	 * What a path has after a wildcard prefix, or null when the prefix does not cover the path.
+	 *
+	 * "/blog" covers "/blog" (empty remainder) and "/blog/x" but not "/blogger".
+	 *
+	 * @param string $prefix The wildcard prefix, such as "/blog" or "/".
+	 * @param string $path   The normalised request path.
+	 * @return string|null
+	 */
+	private static function wildcard_remainder( $prefix, $path ) {
+		if ( $path === $prefix ) {
+			return '';
+		}
+
+		$folder = rtrim( $prefix, '/' ) . '/';
+		if ( 0 !== strpos( $path, $folder ) ) {
+			return null;
+		}
+
+		return substr( $path, strlen( $folder ) );
+	}
+
+	/**
+	 * Every parent folder of a path as a wildcard prefix, deepest first, ending with "/".
+	 *
+	 * @param string $path A normalised request path.
+	 * @return string[]
+	 */
+	private static function folder_prefixes( $path ) {
+		$segments = array_values(
+			array_filter(
+				explode( '/', $path ),
+				static function ( $segment ) {
+					return '' !== $segment;
+				}
+			)
+		);
+		$prefixes = array();
+		for ( $depth = count( $segments ); $depth >= 0; $depth-- ) {
+			$prefixes[] = '/' . implode( '/', array_slice( $segments, 0, $depth ) );
+		}
+
+		return $prefixes;
+	}
+}
