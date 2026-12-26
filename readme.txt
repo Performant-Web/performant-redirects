@@ -28,3 +28,4 @@ Browsers remember a 301 for a long time: visitors who already followed it may st
 = 0.1.0 =
 * In development.
 * Tools → Redirects: the Rules tab with the list, add and edit form, delete and flatten.
+* Tools → Redirects: the 404 log tab, sorted by hits, with Redirect this, Ignore, Delete, bulk delete, Log full and Clear log with progress.

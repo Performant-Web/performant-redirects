@@ -1,0 +1,194 @@
+<?php
+/**
+ * LogScreen: the 404 log tab and its handlers.
+ *
+ * @package Performant\Redirects
+ */
+
+// Test code: raw superglobals and direct queries are the point.
+// phpcs:disable WordPress.Security, WordPress.NamingConventions.PrefixAllGlobals, WordPress.DB
+
+namespace Performant\Redirects\Tests;
+
+use Performant\Redirects\Lifecycle;
+use Performant\Redirects\LogPruner;
+use Performant\Redirects\LogScreen;
+use Performant\Redirects\NotFoundLog;
+use Performant\Redirects\RulesScreen;
+use WP_UnitTestCase;
+use WPDieException;
+
+/**
+ * Covers src/LogScreen.php and src/LogTable.php.
+ */
+class LogScreenTest extends WP_UnitTestCase {
+
+	public function set_up() {
+		parent::set_up();
+		remove_filter( 'query', array( $this, '_create_temporary_tables' ) );
+		remove_filter( 'query', array( $this, '_drop_temporary_tables' ) );
+		$this->drop_tables();
+		Lifecycle::install_site();
+		wp_set_current_user( self::factory()->user->create( array( 'role' => 'administrator' ) ) );
+		set_current_screen( 'tools_page_performant-redirects' );
+		$_GET['tab'] = 'log';
+	}
+
+	public function tear_down() {
+		$_GET  = array();
+		$_POST = array();
+		LogPruner::cancel_clear();
+		delete_option( 'perfredir_settings' );
+		$this->drop_tables();
+		parent::tear_down();
+	}
+
+	private function drop_tables(): void {
+		global $wpdb;
+		foreach ( Lifecycle::table_names() as $table ) {
+			$wpdb->query( "DROP TABLE IF EXISTS `{$table}`" );
+		}
+		delete_option( Lifecycle::VERSION_OPTION );
+	}
+
+	private function seed( int $count, string $prefix = '/missing-' ): void {
+		global $wpdb;
+		list( , $table ) = Lifecycle::table_names();
+		$values          = array();
+		for ( $i = 1; $i <= $count; $i++ ) {
+			$values[] = $wpdb->prepare( '(%s, %s, %d, %s, %s)', sha1( $prefix . $i ), $prefix . $i, $i, '2026-01-01 00:00:00', '2026-01-02 00:00:00' );
+		}
+		foreach ( array_chunk( $values, 500 ) as $chunk ) {
+			$wpdb->query( "INSERT INTO {$table} (address_key, address, hits, first_seen, last_seen) VALUES " . implode( ',', $chunk ) );
+		}
+	}
+
+	private function row_id( string $address ): int {
+		global $wpdb;
+		list( , $table ) = Lifecycle::table_names();
+		return (int) $wpdb->get_var( $wpdb->prepare( "SELECT id FROM {$table} WHERE address = %s", $address ) );
+	}
+
+	private function page(): string {
+		ob_start();
+		RulesScreen::render();
+		return (string) ob_get_clean();
+	}
+
+	public function test_rows_render_sorted_by_hits() {
+		$this->seed( 3 );
+		$page = $this->page();
+		$this->assertLessThan( strpos( $page, '/missing-2' ), strpos( $page, '/missing-3' ) );
+		$this->assertLessThan( strpos( $page, '/missing-1' ), strpos( $page, '/missing-2' ) );
+		$this->assertStringContainsString( 'Redirect this', $page );
+	}
+
+	public function test_redirect_this_prefills_the_source_escaped() {
+		$bad = '/x"><script>alert(1)</script>';
+		$this->seed( 1, $bad );
+		$page = $this->page();
+		$this->assertStringNotContainsString( '<script>alert', $page );
+		$this->assertStringContainsString( 'add_source=', $page );
+
+		$_GET = array(
+			'add_source' => $bad,
+			'from_log'   => '7',
+		);
+		$form = $this->page();
+		$this->assertStringNotContainsString( '<script>alert', $form );
+		$this->assertStringContainsString( 'name="from_log" value="7"', $form );
+		$this->assertStringContainsString( 'value="/x&quot;&gt;alert(1)"', $form ); // sanitize_text_field strips the tags.
+	}
+
+	public function test_saving_the_rule_removes_the_log_row() {
+		$this->seed( 1 );
+		$id     = $this->row_id( '/missing-1' );
+		$notice = RulesScreen::save(
+			array(
+				'source'   => '/missing-1',
+				'target'   => '/new',
+				'kind'     => 301,
+				'from_log' => $id,
+			)
+		);
+		$this->assertSame( 'success', $notice['type'] );
+		$this->assertSame( 0, $this->row_id( '/missing-1' ) );
+	}
+
+	public function test_ignore_adds_the_path_and_removes_the_row() {
+		$this->seed( 1 );
+		$id = $this->row_id( '/missing-1' );
+		LogScreen::apply( array( 'perfredir_do' => 'ignore:' . $id ) );
+		$this->assertContains( '/missing-1', NotFoundLog::settings()['ignored_paths'] );
+		$this->assertSame( 0, $this->row_id( '/missing-1' ) );
+	}
+
+	public function test_delete_and_bulk_delete() {
+		$this->seed( 4 );
+		LogScreen::apply( array( 'perfredir_do' => 'delete:' . $this->row_id( '/missing-1' ) ) );
+		$this->assertSame( 0, $this->row_id( '/missing-1' ) );
+		$notice = LogScreen::apply(
+			array(
+				'action' => 'delete',
+				'ids'    => array( $this->row_id( '/missing-2' ), $this->row_id( '/missing-3' ) ),
+			)
+		);
+		$this->assertStringContainsString( '2 addresses', $notice['message'] );
+		$this->assertSame( 1, LogPruner::remaining() );
+	}
+
+	public function test_log_full_line_at_2000_rows() {
+		$this->seed( 1999 );
+		$this->assertStringNotContainsString( 'Log full', $this->page() );
+		$this->seed( 1, '/extra-' );
+		$page = $this->page();
+		$this->assertStringContainsString( 'Log full: new addresses are not recorded.', $page );
+		$this->assertStringContainsString( 'Clear log', $page );
+		$this->assertStringContainsString( 'tab=settings', $page );
+	}
+
+	public function test_clear_log_schedules_and_deletes_nothing_in_the_request() {
+		$this->seed( 1200 );
+		$_POST['perfredir_nonce'] = wp_create_nonce( RulesScreen::NONCE );
+		$_REQUEST                 = $_POST;
+		add_filter( 'wp_redirect', '__return_false' );
+		add_filter( 'wp_doing_ajax', '__return_false' );
+		try {
+			LogScreen::handle_clear();
+		} catch ( \Throwable $e ) { // finish() ends with exit; the unit harness cannot reach it, so run the steps directly.
+			unset( $e );
+		}
+		$this->assertTrue( LogPruner::is_clearing() );
+		$this->assertSame( 1200, LogPruner::remaining() );
+		$this->assertStringContainsString( 'Clearing the log: 1,200 addresses left.', $this->page() );
+	}
+
+	public function test_empty_state_and_privacy_line() {
+		$page = $this->page();
+		$this->assertStringContainsString( 'Nothing is logged yet.', $page );
+		$this->assertStringContainsString( 'Kept for 30 days.', $page );
+		$this->assertStringNotContainsString( 'Clear log', $page );
+	}
+
+	public function test_an_editor_gets_403_from_the_tab_and_the_handlers() {
+		wp_set_current_user( self::factory()->user->create( array( 'role' => 'editor' ) ) );
+		foreach ( array( 'handle_do', 'handle_clear' ) as $handler ) {
+			try {
+				LogScreen::$handler();
+				$this->fail( 'Expected wp_die.' );
+			} catch ( WPDieException $e ) {
+				$this->assertStringContainsString( 'administrator', $e->getMessage() );
+			}
+		}
+		$this->expectException( WPDieException::class );
+		$this->page();
+	}
+
+	public function test_page_one_costs_at_most_12_queries_with_2000_rows() {
+		global $wpdb;
+		$this->seed( 2000 );
+		$before = $wpdb->num_queries;
+		$this->page();
+		$this->assertLessThanOrEqual( 12, $wpdb->num_queries - $before );
+	}
+}
