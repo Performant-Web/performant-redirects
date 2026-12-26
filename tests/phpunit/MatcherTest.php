@@ -40,6 +40,33 @@ class MatcherTest extends WP_UnitTestCase {
 		$this->assertCount( 12, Matcher::keys( $path ) );
 	}
 
+	public function test_deep_path_always_looks_up_the_root_wildcard_key() {
+		$path = '/' . implode( '/', range( 1, 20 ) );
+		$keys = Matcher::keys( $path );
+
+		$this->assertSame( Matcher::key( 'wildcard', '/' ), end( $keys ) );
+	}
+
+	public function test_deep_path_looks_up_the_ten_deepest_folders_then_the_root() {
+		$path = '/' . implode( '/', range( 1, 20 ) );
+		$keys = Matcher::keys( $path );
+
+		// Index 0 is the exact key; 1 is the path itself as a folder, 10 is "/1/.../11".
+		$this->assertSame( Matcher::key( 'wildcard', '/1/2/3/4/5/6/7/8/9/10/11/12/13/14/15/16/17/18/19/20' ), $keys[1] );
+		$this->assertSame( Matcher::key( 'wildcard', '/1/2/3/4/5/6/7/8/9/10/11' ), $keys[10] );
+		$this->assertSame( Matcher::key( 'wildcard', '/' ), $keys[11] );
+		$this->assertNotContains( Matcher::key( 'wildcard', '/1/2/3/4/5/6/7/8/9/10' ), $keys );
+		$this->assertNotContains( Matcher::key( 'wildcard', '/1' ), $keys );
+	}
+
+	public function test_root_wildcard_rule_applies_to_a_deep_path() {
+		$path  = '/' . implode( '/', range( 1, 20 ) );
+		$found = Matcher::pick( array( $this->row( 'wildcard', '/*' ) ), $path );
+
+		$this->assertSame( '/*', $found['rule']['source'] );
+		$this->assertSame( substr( $path, 1 ), $found['remainder'] );
+	}
+
 	public function test_prefix_key_does_not_match_a_longer_word() {
 		$this->assertNotContains( Matcher::key( 'wildcard', '/blog' ), Matcher::keys( '/blogger' ) );
 	}
