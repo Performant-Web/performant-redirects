@@ -127,7 +127,12 @@ final class LogPruner {
 			return;
 		}
 		if ( false !== get_transient( self::LOCK ) ) {
-			return; // Another step is running; its own schedule continues the job.
+			// Each step is one consumed cron event, so a held lock must put this job's next step back.
+			// The check keeps the daily prune from stacking a second event on its recurring one.
+			if ( false === wp_next_scheduled( $hook ) ) {
+				wp_schedule_single_event( time() + self::STEP_DELAY, $hook );
+			}
+			return;
 		}
 		set_transient( self::LOCK, time(), self::LOCK_TTL );
 
