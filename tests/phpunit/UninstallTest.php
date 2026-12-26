@@ -56,9 +56,20 @@ class UninstallTest extends WP_UnitTestCase {
 				'target'     => '/new',
 				'kind'       => 301,
 				'created'    => '2026-12-26 00:00:00',
+				'hits'       => 7,
+				'last_hit'   => '2026-12-20 10:00:00',
+				'origin'     => 'auto',
 			)
 		);
-		update_option( 'perfredir_settings', array( 'keep_data' => $keep_data ), false );
+		update_option(
+			'perfredir_settings',
+			array(
+				'keep_data'          => $keep_data,
+				'count_hits'         => true,
+				'redirect_on_change' => true,
+			),
+			false
+		);
 		update_option( 'perfredir_log_rows', 3, false );
 		update_option( 'perfredir_skipped_changes', array( array( 'reason' => 'loop' ) ), false );
 		set_transient( 'perfredir_import_abc', array( 'rows' => array() ), HOUR_IN_SECONDS );
@@ -76,6 +87,25 @@ class UninstallTest extends WP_UnitTestCase {
 		global $wpdb;
 		list( $rules ) = Lifecycle::table_names();
 		return (int) $wpdb->get_var( "SELECT COUNT(*) FROM `{$rules}`" ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.DirectDatabaseQuery
+	}
+
+	/**
+	 * The one rule of the current site, as stored.
+	 */
+	private function rule_row(): array {
+		global $wpdb;
+		list( $rules ) = Lifecycle::table_names();
+		return (array) $wpdb->get_row( "SELECT * FROM `{$rules}`", ARRAY_A ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.DirectDatabaseQuery
+	}
+
+	private function assert_kept_v02_values(): void {
+		$row = $this->rule_row();
+		$this->assertSame( 7, (int) $row['hits'], 'the hit count is kept' );
+		$this->assertSame( '2026-12-20 10:00:00', $row['last_hit'], 'the last use is kept' );
+		$this->assertSame( 'auto', $row['origin'], 'the origin is kept' );
+		$settings = get_option( 'perfredir_settings' );
+		$this->assertTrue( $settings['count_hits'], 'count_hits is kept' );
+		$this->assertTrue( $settings['redirect_on_change'], 'redirect_on_change is kept' );
 	}
 
 	private function assert_nothing_left(): void {
@@ -113,6 +143,7 @@ class UninstallTest extends WP_UnitTestCase {
 		$this->assertSame( array(), Lifecycle::table_errors() );
 		$this->assertSame( 1, $this->rule_count() );
 		$this->assertTrue( get_option( 'perfredir_settings' )['keep_data'] );
+		$this->assert_kept_v02_values();
 		$this->assert_no_events();
 
 		update_option( 'perfredir_settings', array( 'keep_data' => false ), false );
@@ -134,6 +165,7 @@ class UninstallTest extends WP_UnitTestCase {
 		switch_to_blog( $this->blog_id );
 		$this->assertSame( array(), Lifecycle::table_errors(), 'the site with keep data keeps both tables' );
 		$this->assertSame( 1, $this->rule_count() );
+		$this->assert_kept_v02_values();
 		$this->assert_no_events();
 		restore_current_blog();
 	}

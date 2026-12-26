@@ -8,10 +8,14 @@
 
 namespace Performant\Redirects\Tests;
 
+use Performant\Redirects\AddressWatcher;
+use Performant\Redirects\HitCounter;
 use Performant\Redirects\Lifecycle;
 use Performant\Redirects\NotFoundLog;
 use Performant\Redirects\RequestHandler;
+use Performant\Redirects\RulesScreen;
 use Performant\Redirects\RuleStore;
+use Performant\Redirects\Schema;
 use WP_UnitTestCase;
 
 /**
@@ -60,6 +64,10 @@ class MultisiteTest extends WP_UnitTestCase {
 	public function tear_down() {
 		RequestHandler::$terminator = null;
 		$_SERVER['REQUEST_METHOD']  = 'GET';
+		remove_action( 'pre_post_update', array( AddressWatcher::class, 'remember' ) );
+		remove_action( 'post_updated', array( AddressWatcher::class, 'compare' ) );
+		AddressWatcher::$is_cli = null;
+		AddressWatcher::reset();
 		if ( is_multisite() ) {
 			foreach ( $this->blogs as $blog_id ) {
 				$this->on(
@@ -297,5 +305,232 @@ class MultisiteTest extends WP_UnitTestCase {
 		global $wpdb;
 		$count = $wpdb->get_var( $wpdb->prepare( "SELECT COUNT(*) FROM {$wpdb->sitemeta} WHERE meta_key LIKE %s", $wpdb->esc_like( 'perfredir_' ) . '%' ) ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.DirectDatabaseQuery
 		$this->assertSame( '0', (string) $count, 'Rules, log and settings are per site; nothing is kept in site meta (SPEC §11).' );
+	}
+
+	private function add_rule( string $source, string $target ): int {
+		$id = RuleStore::add(
+			array(
+				'source' => $source,
+				'target' => $target,
+				'kind'   => 301,
+			)
+		);
+		$this->assertIsInt( $id );
+		return $id;
+	}
+
+	private function hits_on( int $blog_id, int $rule_id ): int {
+		return (int) $this->on(
+			$blog_id,
+			function () use ( $rule_id ) {
+				$rule = RuleStore::get( $rule_id );
+				return (int) $rule['hits'];
+			}
+		);
+	}
+
+	/**
+	 * Every rule on a site as "source → target (origin, kind)".
+	 *
+	 * @param int $blog_id The blog ID.
+	 * @return string[]
+	 */
+	private function rules_on( int $blog_id ): array {
+		return $this->on(
+			$blog_id,
+			function () {
+				$out = array();
+				foreach ( (array) RuleStore::all() as $rule ) {
+					$out[] = $rule['source'] . ' → ' . $rule['target'] . ' (' . $rule['origin'] . ', ' . $rule['kind'] . ')';
+				}
+				return $out;
+			}
+		);
+	}
+
+	/**
+	 * Sets the current site's permalinks and turns its address watcher on, as the owner would.
+	 */
+	private function watch_this_site(): void {
+		$this->set_permalink_structure( '/%postname%/' );
+		update_option( 'perfredir_settings', array( 'redirect_on_change' => true ), false );
+	}
+
+	public function test_hit_counts_belong_to_the_site_that_was_visited() {
+		$second = $this->make_site();
+		$this->prepare( $second );
+		$main        = get_current_blog_id();
+		$main_rule   = $this->add_rule( '/old', '/new' );
+		$second_rule = $this->on(
+			$second,
+			function () {
+				return $this->add_rule( '/old', '/new' );
+			}
+		);
+
+		$this->on(
+			$second,
+			function () {
+				update_option( 'perfredir_settings', array( 'count_hits' => true ), false );
+				$this->visit( '/old' );
+			}
+		);
+		$this->visit( '/old' );
+
+		$this->assertSame( 1, $this->hits_on( $second, $second_rule ), 'The visited site counts its own use.' );
+		$this->assertSame( 0, $this->hits_on( $main, $main_rule ), 'The other site, with counting off, counts nothing.' );
+	}
+
+	public function test_a_changed_address_makes_a_rule_only_on_a_site_that_watches_it() {
+		$second = $this->make_site();
+		$this->prepare( $second );
+		$main = get_current_blog_id();
+		$this->on( $second, array( $this, 'watch_this_site' ) );
+		AddressWatcher::$is_cli = true;
+		AddressWatcher::register();
+
+		// The slugs WordPress actually assigned: a slug already used on the site gets a suffix.
+		$slugs = $this->on(
+			$second,
+			function () {
+				$id  = self::factory()->post->create(
+					array(
+						'post_type'   => 'page',
+						'post_name'   => 'about',
+						'post_status' => 'publish',
+					)
+				);
+				$old = get_post( $id )->post_name;
+				wp_update_post(
+					array(
+						'ID'        => $id,
+						'post_name' => 'about-us',
+					)
+				);
+				return array( $old, get_post( $id )->post_name );
+			}
+		);
+		$this->on(
+			$main,
+			function () {
+				$id = self::factory()->post->create(
+					array(
+						'post_type'   => 'page',
+						'post_name'   => 'contact',
+						'post_status' => 'publish',
+					)
+				);
+				wp_update_post(
+					array(
+						'ID'        => $id,
+						'post_name' => 'contact-us',
+					)
+				);
+			}
+		);
+
+		$this->assertSame( array( sprintf( '/%s → /%s (auto, 301)', $slugs[0], $slugs[1] ) ), $this->rules_on( $second ), 'The watching site makes its own automatic rule.' );
+		$this->assertSame( array(), $this->rules_on( $main ), 'The site with the watcher off makes none.' );
+	}
+
+	public function test_the_v02_settings_are_stored_and_read_per_site() {
+		$second = $this->make_site();
+		$this->prepare( $second );
+		$this->on(
+			$second,
+			function () {
+				update_option(
+					'perfredir_settings',
+					array(
+						'count_hits'         => true,
+						'redirect_on_change' => true,
+					),
+					false
+				);
+			}
+		);
+
+		$this->assertFalse( HitCounter::is_on(), 'The main site keeps counting off.' );
+		$main = (array) get_option( 'perfredir_settings', array() );
+		$this->assertEmpty( $main['count_hits'] ?? null, 'The main site has no count_hits.' );
+		$this->assertEmpty( $main['redirect_on_change'] ?? null, 'The main site has no redirect_on_change.' );
+		$this->on(
+			$second,
+			function () {
+				$this->assertTrue( HitCounter::is_on(), 'The second site counts.' );
+				$settings = get_option( 'perfredir_settings' );
+				$this->assertTrue( $settings['count_hits'] );
+				$this->assertTrue( $settings['redirect_on_change'] );
+			}
+		);
+	}
+
+	public function test_a_site_added_to_a_network_with_the_plugin_gets_the_v02_columns_and_version() {
+		$plugin = plugin_basename( PERFREDIR_FILE );
+		$before = get_site_option( 'active_sitewide_plugins', array() );
+		update_site_option( 'active_sitewide_plugins', array_merge( (array) $before, array( $plugin => time() ) ) );
+		try {
+			$new = $this->make_site();
+		} finally {
+			update_site_option( 'active_sitewide_plugins', $before );
+		}
+
+		$this->on(
+			$new,
+			function () {
+				$this->assertSame( array(), Lifecycle::table_errors(), 'Both tables exist on the new site.' );
+				$this->assertTrue( Schema::rules_columns_present( Lifecycle::table_names()[0] ), 'hits, last_hit and origin exist.' );
+				$this->assertSame( '2', get_option( Lifecycle::VERSION_OPTION ) );
+			}
+		);
+	}
+
+	/**
+	 * Puts the current site's rules table back to the v0.1 shape, at version '1'.
+	 */
+	private function downgrade_to_v1(): void {
+		global $wpdb;
+		$rules = Lifecycle::table_names()[0];
+		$wpdb->query( "ALTER TABLE `{$rules}` DROP COLUMN hits, DROP COLUMN last_hit, DROP COLUMN origin" ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.DirectDatabaseQuery
+		update_option( Lifecycle::VERSION_OPTION, '1', false );
+	}
+
+	public function test_a_v01_site_is_upgraded_when_its_own_rules_screen_opens() {
+		$second = $this->make_site();
+		$this->prepare( $second );
+		$main = get_current_blog_id();
+		$this->on( $main, array( $this, 'downgrade_to_v1' ) );
+		$this->on( $second, array( $this, 'downgrade_to_v1' ) );
+
+		$this->on(
+			$second,
+			function () {
+				Lifecycle::maybe_upgrade_on_our_screen();
+				$this->assertSame( '1', get_option( Lifecycle::VERSION_OPTION ), 'Not our screen: nothing runs.' );
+				$this->assertFalse( Schema::rules_columns_present( Lifecycle::table_names()[0] ) );
+			}
+		);
+
+		$this->on(
+			$second,
+			function () {
+				$_GET['page'] = RulesScreen::SLUG;
+				try {
+					Lifecycle::maybe_upgrade_on_our_screen();
+				} finally {
+					unset( $_GET['page'] );
+				}
+				$this->assertSame( '2', get_option( Lifecycle::VERSION_OPTION ) );
+				$this->assertTrue( Schema::rules_columns_present( Lifecycle::table_names()[0] ) );
+			}
+		);
+
+		$this->on(
+			$main,
+			function () {
+				$this->assertSame( '1', get_option( Lifecycle::VERSION_OPTION ), 'The main site is upgraded only by its own screen.' );
+				$this->assertFalse( Schema::rules_columns_present( Lifecycle::table_names()[0] ) );
+			}
+		);
 	}
 }
