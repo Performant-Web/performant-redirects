@@ -23,12 +23,12 @@ final class Guard {
 	/**
 	 * Checks a rule the owner is about to save.
 	 *
-	 * @param array<string, mixed>                  $rule      source, target and kind, as typed.
-	 * @param int|null                              $ignore_id A stored rule being replaced by this one.
-	 * @param array<int, array<string, mixed>>|null $existing  Rules to check against instead of the stored ones (a bulk import keeps them in memory).
+	 * @param array<string, mixed> $rule      source, target and kind, as typed.
+	 * @param int|null             $ignore_id A stored rule being replaced by this one.
+	 * @param RuleIndex|null       $existing  Rules to check against instead of the stored ones (a bulk import keeps them in memory).
 	 * @return array{status: string, chain: string[], message: string}
 	 */
-	public static function check( array $rule, ?int $ignore_id = null, ?array $existing = null ): array {
+	public static function check( array $rule, ?int $ignore_id = null, ?RuleIndex $existing = null ): array {
 		$typed = isset( $rule['source'] ) ? trim( (string) $rule['source'] ) : '';
 		$path  = Normalizer::path( $typed );
 		$wild  = '/*' === substr( $path, -2 );
@@ -42,19 +42,13 @@ final class Guard {
 			'target' => isset( $rule['target'] ) ? trim( (string) $rule['target'] ) : '',
 			'kind'   => isset( $rule['kind'] ) ? (int) $rule['kind'] : 301,
 		);
-		$stored    = array_filter(
-			null === $existing ? self::all_rules() : $existing,
-			static function ( $row ) use ( $ignore_id ) {
-				return null === $ignore_id || $row['id'] !== (int) $ignore_id;
-			}
-		);
-		$rules     = array_merge( array_values( $stored ), array( $candidate ) );
-		$run       = self::follow( $rules, $candidate );
+		$index     = null === $existing ? new RuleIndex( self::all_rules() ) : $existing;
+		$run       = self::follow( $index, $candidate, $ignore_id, $candidate );
 		if ( 'ok' === $run['status'] ) {
-			$before = self::rule_leading_to( $stored, $candidate );
+			$before = $index->leading_to( $candidate, $ignore_id );
 			if ( null !== $before ) {
 				$run['status'] = 'chain';
-				$run['chain']  = array_merge( array( $before ), $run['chain'] );
+				$run['chain']  = array_merge( array( $before['source'] ), $run['chain'] );
 			}
 		}
 
@@ -80,9 +74,10 @@ final class Guard {
 	 */
 	public static function chains(): array {
 		$rules  = self::all_rules();
+		$index  = new RuleIndex( $rules );
 		$chains = array();
 		foreach ( $rules as $rule ) {
-			$run = self::follow( $rules, $rule );
+			$run = self::follow( $index, $rule );
 			if ( 'chain' === $run['status'] ) {
 				$chains[ $rule['id'] ] = $run['chain'];
 			}
@@ -108,7 +103,7 @@ final class Guard {
 		if ( null === $rule ) {
 			return new WP_Error( 'perfredir_not_found', __( 'That redirect no longer exists.', 'performant-redirects' ) );
 		}
-		$run = self::follow( $rules, $rule );
+		$run = self::follow( new RuleIndex( $rules ), $rule );
 		if ( 'chain' !== $run['status'] ) {
 			return 'ok' === $run['status'] ? true : new WP_Error( 'perfredir_cannot_flatten', self::message( $run['status'], $run['chain'] ) );
 		}
@@ -152,11 +147,13 @@ final class Guard {
 	/**
 	 * Follows a rule's target through the rules until it ends, loops or runs too long.
 	 *
-	 * @param array<int, array<string, mixed>> $rules All rules, the candidate included.
-	 * @param array<string, mixed>             $start The rule to follow from.
+	 * @param RuleIndex                 $index     The stored rules.
+	 * @param array<string, mixed>      $start     The rule to follow from.
+	 * @param int|null                  $ignore_id A stored rule to leave out.
+	 * @param array<string, mixed>|null $extra     A rule that is not stored yet (the one being checked).
 	 * @return array{status: string, chain: string[], end: string|null} end: the last followed rule's target.
 	 */
-	private static function follow( array $rules, array $start ): array {
+	private static function follow( RuleIndex $index, array $start, ?int $ignore_id = null, ?array $extra = null ): array {
 		$chain = array( $start['source'] );
 		$seen  = array( $start['id'] );
 		$rule  = $start;
@@ -169,11 +166,10 @@ final class Guard {
 				break;
 			}
 			$chain[] = $path;
-			$hit     = Matcher::pick( $rules, $path );
-			if ( null === $hit ) {
+			$rule    = $index->find( $path, $ignore_id, $extra );
+			if ( null === $rule ) {
 				break;
 			}
-			$rule = $hit['rule'];
 			if ( in_array( $rule['id'], $seen, true ) ) {
 				return array(
 					'status' => 'loop',
@@ -208,7 +204,7 @@ final class Guard {
 	 * @param array<string, mixed> $rule A rule row.
 	 * @return string|null
 	 */
-	private static function target_path( array $rule ): ?string {
+	public static function target_path( array $rule ): ?string {
 		$target = (string) $rule['target'];
 		if ( 410 === $rule['kind'] || '' === $target || Normalizer::is_other_host( $target ) ) {
 			return null;
@@ -220,24 +216,6 @@ final class Guard {
 		}
 
 		return '' === $path ? '/' : $path;
-	}
-
-	/**
-	 * The source of a stored rule whose target is an address the candidate would catch, if any.
-	 *
-	 * @param array<int, array<string, mixed>> $stored    Stored rules.
-	 * @param array<string, mixed>             $candidate The rule being checked.
-	 * @return string|null
-	 */
-	private static function rule_leading_to( array $stored, array $candidate ): ?string {
-		foreach ( $stored as $rule ) {
-			$path = self::target_path( $rule );
-			if ( null !== $path && null !== Matcher::pick( array( $candidate ), $path ) ) {
-				return $rule['source'];
-			}
-		}
-
-		return null;
 	}
 
 	/**

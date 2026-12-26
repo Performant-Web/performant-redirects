@@ -166,6 +166,37 @@ class CsvPorterTest extends WP_UnitTestCase {
 		$this->assertSame( 8, $done['errors'][0]['line'] );
 	}
 
+	public function test_a_quoted_newline_still_reports_the_physical_line() {
+		$csv    = "source,target,kind,match\n" .
+			"/a,/a2,301,exact\n" .
+			"/b,\"/b2\n/b3\",301,exact\n" .
+			"/wp-admin/x,/y,301,exact\n";
+		$result = CsvPorter::check( $csv );
+		$this->assertSame( array( 5 ), array_column( $result['errors'], 'line' ) );
+	}
+
+	public function test_checking_five_thousand_rows_against_ten_thousand_rules_is_fast() {
+		global $wpdb;
+		$table  = Lifecycle::table_names()[0];
+		$values = array();
+		for ( $i = 1; $i <= 10000; $i++ ) {
+			$values[] = $wpdb->prepare( '(%s, %s, %s, %s, %d, %s)', sha1( "exact|/stored-$i" ), "/stored-$i", 'exact', "/stored-target-$i", 301, '2026-01-01 00:00:00' );
+		}
+		foreach ( array_chunk( $values, 1000 ) as $chunk ) {
+			$wpdb->query( "INSERT INTO `{$table}` (lookup_key, source, `match`, target, kind, created) VALUES " . implode( ',', $chunk ) ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.DirectDatabaseQuery
+		}
+		$csv = "source,target,kind,match\n";
+		for ( $i = 1; $i <= 5000; $i++ ) {
+			$csv .= "/old-$i,/new-$i,301,exact\n";
+		}
+		$start   = microtime( true );
+		$result  = CsvPorter::check( $csv, false, false );
+		$elapsed = microtime( true ) - $start;
+		fwrite( STDERR, sprintf( "\ncheck() of 5,000 rows against 10,000 rules: %.2f s\n", $elapsed ) ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fwrite
+		$this->assertCount( 5000, $result['valid'] );
+		$this->assertLessThan( 20, $elapsed );
+	}
+
 	public function test_more_than_a_batch_is_refused() {
 		$done = CsvPorter::import( array_fill( 0, 501, array( 'source' => '/a' ) ), false );
 		$this->assertSame( 0, $done['added'] );
