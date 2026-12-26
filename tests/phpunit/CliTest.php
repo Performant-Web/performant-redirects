@@ -236,4 +236,14 @@ class CliTest extends WP_UnitTestCase {
 			wp_delete_file( $file );
 		}
 	}
+
+	public function test_add_stores_a_query_rule_and_refuses_an_empty_query() {
+		$this->assertSame( 0, $this->run_cli( 'add', array( '/page?m=1', '/page' ), array( 'kind' => '301' ) ) );
+		$rules = RuleStore::all();
+		$this->assertSame( 'query', $rules[0]['match'] );
+		$this->assertSame( '/page?m=1', $rules[0]['source'] );
+		$this->assertSame( 1, $this->run_cli( 'add', array( '/page?', '/x' ) ) );
+		$this->assertNotSame( '', $this->last_message( 'error' ) );
+		$this->assertSame( 1, RuleStore::count() );
+	}
 }

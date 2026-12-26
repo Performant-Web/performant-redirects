@@ -203,4 +203,22 @@ class GuardTest extends WP_UnitTestCase {
 		$this->assertNull( Guard::live_page_warning( '/soon' ) );
 		$this->assertNull( Guard::live_page_warning( '/nothing' ) );
 	}
+
+	public function test_query_rules_loop_through_their_query_form() {
+		$this->store( '/b', '/a?x=1' );
+		$loop = $this->check( '/a?x=1', '/b' );
+		$this->assertSame( 'loop', $loop['status'] );
+		$this->assertSame( array( '/a?x=1', '/b', '/a?x=1' ), $loop['chain'] );
+		$this->assertSame( 'loop', $this->check( '/a?x=1', '/a?x=1' )['status'] );
+	}
+
+	public function test_a_chain_through_a_query_rule_is_flagged() {
+		$this->store( '/b', '/c' );
+		$this->assertSame( 'chain', $this->check( '/a?x=1', '/b' )['status'] );
+	}
+
+	public function test_a_plain_rule_and_a_query_rule_are_different_rules() {
+		$this->store( '/b', '/a?x=1' );
+		$this->assertNotSame( 'loop', $this->check( '/a', '/b' )['status'] );
+	}
 }

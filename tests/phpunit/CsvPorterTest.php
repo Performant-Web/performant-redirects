@@ -216,4 +216,26 @@ class CsvPorterTest extends WP_UnitTestCase {
 		$this->assertSame( 3, $done['added'] );
 		$this->assertSame( $first, CsvPorter::export() );
 	}
+
+	public function test_a_query_rule_round_trips_and_a_bad_query_row_is_reported() {
+		$this->store( '/a', '/b' );
+		$this->store( '/blog/*', '/news/*', 302 );
+		$this->store( '/page?m=1', '/page' );
+		$first = CsvPorter::export();
+		$this->assertStringContainsString( '"/page?m=1","/page","301","query"', $first );
+		$this->drop_tables();
+		Lifecycle::install_site();
+		$checked = CsvPorter::check( $first );
+		$this->assertSame( array(), $checked['errors'] );
+		$done = CsvPorter::import( $checked['valid'], false );
+		$this->assertSame( 3, $done['added'] );
+		$this->assertSame( $first, CsvPorter::export() );
+
+		$this->drop_tables();
+		Lifecycle::install_site();
+		$bad = CsvPorter::check( "source,target,kind,match\n/ok,/t,301,exact\n/p?a[]=1,/t,301,query\n" );
+		$this->assertSame( array( 3 ), array_column( $bad['errors'], 'line' ) );
+		$this->assertNotSame( '', $bad['errors'][0]['reason'] );
+		$this->assertSame( 0, RuleStore::count() );
+	}
 }
