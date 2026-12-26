@@ -150,7 +150,7 @@ final class SettingsTab {
 		global $wpdb;
 
 		$lines = array();
-		foreach ( Lifecycle::diagnostics() as $label => $value ) {
+		foreach ( Diagnostics::diagnostics() as $label => $value ) {
 			$lines[] = $label . ': ' . $value;
 		}
 		$server  = isset( $_SERVER['SERVER_SOFTWARE'] ) ? sanitize_text_field( wp_unslash( $_SERVER['SERVER_SOFTWARE'] ) ) : '';
