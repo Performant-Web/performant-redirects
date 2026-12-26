@@ -1,0 +1,139 @@
+<?php
+/**
+ * Tools → Redirects, the Settings tab (SPEC §9 RulesScreen, F5, §14).
+ *
+ * @package Performant\Redirects
+ */
+
+namespace Performant\Redirects;
+
+/**
+ * One form, one handler (admin-post.php, nonce and manage_options). Stored in `perfredir_settings`, autoload no.
+ */
+final class SettingsTab {
+
+	/**
+	 * Days the log may be kept.
+	 */
+	public const RETENTIONS = array( 7, 30, 90 );
+
+	/**
+	 * Most lines in the ignore list, and most characters in one.
+	 */
+	private const MAX_LINES = 200;
+	private const MAX_CHARS = 255;
+
+	/**
+	 * Hook the handler.
+	 */
+	public static function register(): void {
+		if ( ! is_admin() ) {
+			return;
+		}
+		add_action( 'admin_post_perfredir_save_settings', array( self::class, 'handle' ) );
+	}
+
+	/**
+	 * Save and go back.
+	 */
+	public static function handle(): void {
+		if ( ! current_user_can( 'manage_options' ) ) {
+			wp_die( esc_html__( 'You need to be an administrator to manage redirects.', 'performant-redirects' ), '', array( 'response' => 403 ) );
+		}
+		check_admin_referer( RulesScreen::NONCE, 'perfredir_nonce' );
+		// phpcs:ignore WordPress.Security.NonceVerification.Missing -- Checked just above.
+		self::save( wp_unslash( $_POST ) );
+		RulesScreen::finish(
+			array(
+				'type'    => 'success',
+				'message' => __( 'Settings saved.', 'performant-redirects' ),
+			),
+			array( 'tab' => 'settings' )
+		);
+	}
+
+	/**
+	 * Validate and store the form.
+	 *
+	 * @param array<string, mixed> $post The form fields.
+	 */
+	public static function save( array $post ): void {
+		$days = isset( $post['retention'] ) ? absint( $post['retention'] ) : 30;
+		$list = self::parse_list( isset( $post['ignored'] ) ? (string) $post['ignored'] : '' );
+		$old  = get_option( 'perfredir_settings', array() );
+		$new  = is_array( $old ) ? $old : array();
+
+		$new['retention']          = in_array( $days, self::RETENTIONS, true ) ? $days : 30;
+		$new['ignored_extensions'] = $list['extensions'];
+		$new['ignored_paths']      = $list['paths'];
+		$new['keep_data']          = ! empty( $post['keep_data'] );
+		update_option( 'perfredir_settings', $new, false );
+	}
+
+	/**
+	 * Split the textarea into extensions (".jpg") and paths ("/favicon.ico", "/x*").
+	 *
+	 * @param string $text One item per line.
+	 * @return array{extensions: string[], paths: string[]}
+	 */
+	private static function parse_list( string $text ): array {
+		$out   = array(
+			'extensions' => array(),
+			'paths'      => array(),
+		);
+		$lines = array_slice( array_map( 'strval', (array) preg_split( '/\R/', $text ) ), 0, self::MAX_LINES );
+		foreach ( $lines as $line ) {
+			$line = trim( $line );
+			if ( '' === $line || strlen( $line ) > self::MAX_CHARS ) {
+				continue;
+			}
+			if ( '.' === $line[0] && false === strpos( $line, '/' ) ) {
+				$out['extensions'][] = strtolower( ltrim( $line, '.' ) );
+				continue;
+			}
+			$star = '*' === substr( $line, -1 );
+			$path = Normalizer::path( $star ? substr( $line, 0, -1 ) : $line );
+			if ( '' !== $path ) {
+				$out['paths'][] = $star ? $path . '*' : $path;
+			}
+		}
+		$out['extensions'] = array_values( array_unique( array_filter( $out['extensions'] ) ) );
+		$out['paths']      = array_values( array_unique( $out['paths'] ) );
+
+		return $out;
+	}
+
+	/**
+	 * The tab.
+	 */
+	public static function render(): void {
+		$settings = NotFoundLog::settings();
+		$lines    = array_merge(
+			array_map(
+				static function ( $ext ) {
+					return '.' . $ext;
+				},
+				(array) $settings['ignored_extensions']
+			),
+			(array) $settings['ignored_paths']
+		);
+		$saved    = get_option( 'perfredir_settings', array() );
+		$keep     = is_array( $saved ) && ! empty( $saved['keep_data'] );
+
+		echo '<form method="post" action="' . esc_url( admin_url( 'admin-post.php' ) ) . '"><input type="hidden" name="action" value="perfredir_save_settings" />';
+		wp_nonce_field( RulesScreen::NONCE, 'perfredir_nonce' );
+		echo '<table class="form-table" role="presentation">';
+		echo '<tr><th><label for="perfredir-retention">' . esc_html__( 'Keep log for', 'performant-redirects' ) . '</label></th><td><select id="perfredir-retention" name="retention">';
+		foreach ( self::RETENTIONS as $days ) {
+			/* translators: %d: number of days. */
+			echo '<option value="' . esc_attr( (string) $days ) . '"' . selected( (int) $settings['retention'], $days, false ) . '>' . esc_html( sprintf( _n( '%d day', '%d days', $days, 'performant-redirects' ), $days ) ) . '</option>';
+		}
+		echo '</select><p class="description">' . esc_html__( 'Maximum addresses logged: 2,000', 'performant-redirects' ) . '</p></td></tr>';
+		echo '<tr><th><label for="perfredir-ignored">' . esc_html__( "Don't log these", 'performant-redirects' ) . '</label></th><td><textarea id="perfredir-ignored" name="ignored" rows="8" class="large-text code">' . esc_textarea( implode( "\n", $lines ) ) . '</textarea>';
+		echo '<p class="description">' . esc_html__( 'One per line: an extension like .jpg, a path like /favicon.ico, or a path ending in *. Empty means nothing is ignored.', 'performant-redirects' ) . '</p></td></tr>';
+		echo '<tr><th>' . esc_html__( 'When the plugin is deleted', 'performant-redirects' ) . '</th><td><label><input type="checkbox" name="keep_data" value="1"' . checked( $keep, true, false ) . ' /> ' . esc_html__( 'Keep redirects and the log when the plugin is deleted', 'performant-redirects' ) . '</label></td></tr>';
+		echo '</table>';
+		submit_button( __( 'Save settings', 'performant-redirects' ) );
+		echo '</form>';
+	}
+}

@@ -1,0 +1,172 @@
+<?php
+/**
+ * Tools → Redirects, the Tools tab: export, and the import check (SPEC §9 RulesScreen, F6).
+ *
+ * @package Performant\Redirects
+ */
+
+namespace Performant\Redirects;
+
+/**
+ * Export and the no-JS check are admin-post.php handlers (nonce, manage_options). The batched
+ * import itself runs from assets/js/import.js against the REST routes.
+ */
+final class ToolsTab {
+
+	/**
+	 * Script handle.
+	 */
+	private const HANDLE = 'perfredir-import';
+
+	/**
+	 * Hook the handlers and the script.
+	 */
+	public static function register(): void {
+		if ( ! is_admin() ) {
+			return;
+		}
+		add_action( 'admin_post_perfredir_export', array( self::class, 'handle_export' ) );
+		add_action( 'admin_post_perfredir_check', array( self::class, 'handle_check' ) );
+		add_action( 'admin_enqueue_scripts', array( self::class, 'enqueue' ) );
+	}
+
+	/**
+	 * Stop anyone but an administrator, and check the nonce.
+	 */
+	private static function guard(): void {
+		if ( ! current_user_can( 'manage_options' ) ) {
+			wp_die( esc_html__( 'You need to be an administrator to manage redirects.', 'performant-redirects' ), '', array( 'response' => 403 ) );
+		}
+		check_admin_referer( RulesScreen::NONCE, 'perfredir_nonce' );
+	}
+
+	/**
+	 * Send the CSV as a download.
+	 */
+	public static function handle_export(): void {
+		self::guard();
+		$host = (string) wp_parse_url( home_url(), PHP_URL_HOST );
+		nocache_headers();
+		header( 'Content-Type: text/csv; charset=utf-8' );
+		header( 'Content-Disposition: attachment; filename="' . sanitize_file_name( "redirects-{$host}-" . gmdate( 'Y-m-d' ) . '.csv' ) . '"' );
+		echo CsvPorter::export(); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- CSV for download, not HTML.
+		exit;
+	}
+
+	/**
+	 * Without JS: check the file, keep the report for the next load, save nothing.
+	 */
+	public static function handle_check(): void {
+		self::guard();
+		// phpcs:ignore WordPress.Security.NonceVerification.Missing, WordPress.Security.ValidatedSanitizedInput -- Checked in guard(); a temp file path.
+		$path   = isset( $_FILES['file']['tmp_name'] ) && is_string( $_FILES['file']['tmp_name'] ) ? $_FILES['file']['tmp_name'] : '';
+		$result = self::check_file( $path, ! empty( $_POST['replace'] ) ); // phpcs:ignore WordPress.Security.NonceVerification.Missing -- Checked in guard().
+		set_transient( 'perfredir_check_' . get_current_user_id(), $result, 300 );
+		RulesScreen::finish( null, array( 'tab' => 'tools' ) );
+	}
+
+	/**
+	 * The report for a file.
+	 *
+	 * @param string $path    The uploaded file.
+	 * @param bool   $replace Whether the same source replaces the rule.
+	 * @return array{error?: string, valid?: int, errors?: array<int, array{line: int, reason: string}>}
+	 */
+	public static function check_file( string $path, bool $replace ): array {
+		if ( '' === $path || ! is_readable( $path ) ) {
+			return array( 'error' => __( 'Choose a CSV file to check.', 'performant-redirects' ) );
+		}
+		if ( filesize( $path ) > CsvPorter::MAX_BYTES ) {
+			return array( 'error' => __( 'That file is over 2 MB. Split it into smaller files.', 'performant-redirects' ) );
+		}
+		$result = CsvPorter::check( (string) file_get_contents( $path ), $replace ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents -- An uploaded temp file.
+		if ( is_wp_error( $result ) ) {
+			return array( 'error' => $result->get_error_message() );
+		}
+
+		return array(
+			'valid'  => count( $result['valid'] ),
+			'errors' => $result['errors'],
+		);
+	}
+
+	/**
+	 * Load the import script on this tab only.
+	 *
+	 * @param string $hook The admin page's hook suffix.
+	 */
+	public static function enqueue( string $hook ): void {
+		if ( 'tools_page_' . RulesScreen::SLUG !== $hook || 'tools' !== RulesScreen::current_tab() ) {
+			return;
+		}
+		wp_enqueue_script( self::HANDLE, plugins_url( 'assets/js/import.js', PERFREDIR_FILE ), array(), PERFREDIR_VERSION, true );
+		wp_localize_script(
+			self::HANDLE,
+			'perfredirImport',
+			array(
+				'base'  => rest_url( RestApi::NAMESPACE . '/import' ),
+				'nonce' => wp_create_nonce( 'wp_rest' ),
+				'text'  => array(
+					/* translators: %s: number of rows. */
+					'can'          => __( '%s rows can be imported.', 'performant-redirects' ),
+					/* translators: %s: number of rows. */
+					'button'       => __( 'Import %s valid rows', 'performant-redirects' ),
+					/* translators: 1: rows done, 2: rows in all. */
+					'progress'     => __( 'Imported %1$s of %2$s', 'performant-redirects' ),
+					/* translators: 1: imported, 2: skipped. */
+					'done'         => __( 'Done. Imported: %1$s. Skipped: %2$s.', 'performant-redirects' ),
+					'cancelButton' => __( 'Cancel', 'performant-redirects' ),
+					'cancel'       => __( 'Import cancelled.', 'performant-redirects' ),
+					'failed'       => __( 'The import stopped. Check the file again.', 'performant-redirects' ),
+					'line'         => __( 'Line', 'performant-redirects' ),
+					'reason'       => __( 'Reason', 'performant-redirects' ),
+				),
+			)
+		);
+	}
+
+	/**
+	 * The tab.
+	 */
+	public static function render(): void {
+		echo '<h2>' . esc_html__( 'Export', 'performant-redirects' ) . '</h2>';
+		echo '<form method="post" action="' . esc_url( admin_url( 'admin-post.php' ) ) . '"><input type="hidden" name="action" value="perfredir_export" />';
+		wp_nonce_field( RulesScreen::NONCE, 'perfredir_nonce' );
+		submit_button( __( 'Export redirects (CSV)', 'performant-redirects' ), 'secondary', 'submit', false );
+		echo '</form><h2>' . esc_html__( 'Import', 'performant-redirects' ) . '</h2>';
+		echo '<form id="perfredir-import" method="post" enctype="multipart/form-data" action="' . esc_url( admin_url( 'admin-post.php' ) ) . '"><input type="hidden" name="action" value="perfredir_check" />';
+		wp_nonce_field( RulesScreen::NONCE, 'perfredir_nonce' );
+		echo '<p><label for="perfredir-file">' . esc_html__( 'CSV file', 'performant-redirects' ) . '</label> <input id="perfredir-file" type="file" name="file" accept=".csv,text/csv" required /></p>';
+		echo '<p><label><input type="checkbox" name="replace" value="1" /> ' . esc_html__( 'Replace rules with the same source', 'performant-redirects' ) . '</label></p>';
+		submit_button( __( 'Check file', 'performant-redirects' ), 'secondary', 'submit', false );
+		echo '</form><div id="perfredir-report" aria-live="polite">';
+		self::render_report();
+		echo '</div><p class="description">' . wp_kses( __( 'The import button needs JavaScript. Without it, use <code>wp performant-redirects import</code>.', 'performant-redirects' ), array( 'code' => array() ) ) . '</p>';
+	}
+
+	/**
+	 * The report kept by handle_check().
+	 */
+	private static function render_report(): void {
+		$key    = 'perfredir_check_' . get_current_user_id();
+		$report = get_transient( $key );
+		if ( ! is_array( $report ) ) {
+			return;
+		}
+		delete_transient( $key );
+		if ( isset( $report['error'] ) ) {
+			echo '<div class="notice notice-error inline"><p>' . esc_html( $report['error'] ) . '</p></div>';
+			return;
+		}
+		/* translators: %s: number of rows. */
+		echo '<p>' . esc_html( sprintf( _n( '%s row can be imported.', '%s rows can be imported.', (int) $report['valid'], 'performant-redirects' ), number_format_i18n( (int) $report['valid'] ) ) ) . '</p>';
+		if ( array() === $report['errors'] ) {
+			return;
+		}
+		echo '<table class="widefat striped"><thead><tr><th>' . esc_html__( 'Line', 'performant-redirects' ) . '</th><th>' . esc_html__( 'Reason', 'performant-redirects' ) . '</th></tr></thead><tbody>';
+		foreach ( $report['errors'] as $row ) {
+			echo '<tr><td>' . esc_html( (string) $row['line'] ) . '</td><td>' . esc_html( $row['reason'] ) . '</td></tr>';
+		}
+		echo '</tbody></table>';
+	}
+}

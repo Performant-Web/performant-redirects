@@ -34,6 +34,8 @@ final class Plugin {
 		RestApi::register();
 		RulesScreen::register();
 		LogScreen::register();
+		ToolsTab::register();
+		SettingsTab::register();
 
 		/**
 		 * Fires once the plugin has booted.
