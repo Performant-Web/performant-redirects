@@ -59,6 +59,33 @@ final class HitCounter {
 	}
 
 	/**
+	 * Rules reset per step (CORE C5: no request updates more than this many rows).
+	 */
+	public const BATCH = 500;
+
+	/**
+	 * Zero the counts of the next BATCH rules by id, from an offset in that order.
+	 *
+	 * @param int $offset Rules already done.
+	 * @return int|null The offset for the next step, or null when no rules are left.
+	 */
+	public static function reset_batch( int $offset ): ?int {
+		global $wpdb;
+		$table  = Lifecycle::table_names()[0];
+		$offset = max( 0, $offset );
+		// phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Our own table; the ids come from our own query.
+		$ids = $wpdb->get_col( $wpdb->prepare( "SELECT id FROM {$table} ORDER BY id ASC LIMIT %d OFFSET %d", self::BATCH, $offset ) );
+		if ( array() === $ids ) {
+			return null;
+		}
+		$ids = implode( ',', array_map( 'intval', $ids ) );
+		$wpdb->query( "UPDATE {$table} SET hits = 0, last_hit = NULL WHERE id IN ({$ids})" );
+		// phpcs:enable
+
+		return self::BATCH <= substr_count( $ids, ',' ) + 1 ? $offset + self::BATCH : null;
+	}
+
+	/**
 	 * A HEAD request is never counted (SPEC F10).
 	 */
 	private static function is_head(): bool {

@@ -212,9 +212,12 @@ final class RuleStore {
 	 * @param int    $per_page Rules per page.
 	 * @param string $search   Text to find in a source or a target.
 	 * @param string $origin   'auto' or 'manual' to list only that kind; anything else lists both.
+	 * @param string $orderby  'hits' or 'last_hit'; anything else is newest first.
+	 * @param string $order    'asc' or 'desc'.
+	 * @param bool   $never_used List only rules with no hits, oldest first.
 	 * @return array{rows: array<int, array<string, mixed>>, total: int}|WP_Error
 	 */
-	public static function list( $page, $per_page = 50, $search = '', string $origin = '' ) {
+	public static function list( $page, $per_page = 50, $search = '', string $origin = '', string $orderby = '', string $order = 'desc', bool $never_used = false ) {
 		$missing = self::missing_table();
 		if ( $missing ) {
 			return $missing;
@@ -228,9 +231,17 @@ final class RuleStore {
 			$where .= $wpdb->prepare( ' AND origin = %s', $origin );
 		}
 
+		$sort = 'id DESC';
+		if ( $never_used ) {
+			$where .= ' AND hits = 0';
+			$sort   = 'created ASC, id ASC';
+		} elseif ( in_array( $orderby, array( 'hits', 'last_hit' ), true ) ) {
+			$sort = $orderby . ( 'asc' === strtolower( $order ) ? ' ASC' : ' DESC' ) . ', id DESC';
+		}
+
 		$total = (int) $wpdb->get_var( 'SELECT COUNT(*) FROM ' . self::table() . " WHERE {$where}" );
 		$rows  = $wpdb->get_results(
-			$wpdb->prepare( 'SELECT * FROM ' . self::table() . " WHERE {$where} ORDER BY id DESC LIMIT %d OFFSET %d", $per_page, $offset ),
+			$wpdb->prepare( 'SELECT * FROM ' . self::table() . " WHERE {$where} ORDER BY {$sort} LIMIT %d OFFSET %d", $per_page, $offset ),
 			ARRAY_A
 		);
 

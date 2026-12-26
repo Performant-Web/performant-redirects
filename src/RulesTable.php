@@ -65,10 +65,12 @@ final class RulesTable extends WP_List_Table {
 	public function prepare_items(): void {
 		$search = isset( $_GET['s'] ) ? sanitize_text_field( wp_unslash( $_GET['s'] ) ) : ''; // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- A search, not a change.
 		$paged  = isset( $_GET['paged'] ) ? absint( $_GET['paged'] ) : 1; // phpcs:ignore WordPress.Security.NonceVerification.Recommended
-		$list   = RuleStore::list( max( 1, $paged ), self::PER_PAGE, $search, RulesScreen::current_origin() );
+		$by     = isset( $_GET['orderby'] ) ? sanitize_key( wp_unslash( $_GET['orderby'] ) ) : ''; // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+		$order  = isset( $_GET['order'] ) ? sanitize_key( wp_unslash( $_GET['order'] ) ) : 'desc'; // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+		$list   = RuleStore::list( max( 1, $paged ), self::PER_PAGE, $search, RulesScreen::current_origin(), $by, $order, RulesScreen::never_used() );
 		$total  = is_wp_error( $list ) ? 0 : $list['total'];
 
-		$this->_column_headers = array( $this->get_columns(), array(), array(), 'source' );
+		$this->_column_headers = array( $this->get_columns(), array(), $this->get_sortable_columns(), 'source' );
 		$this->items           = is_wp_error( $list ) ? array() : $list['rows'];
 		$this->set_pagination_args(
 			array(
@@ -85,12 +87,26 @@ final class RulesTable extends WP_List_Table {
 	 */
 	public function get_columns(): array {
 		return array(
-			'cb'      => '<input type="checkbox" />',
-			'source'  => __( 'Source', 'performant-redirects' ),
-			'target'  => __( 'Target', 'performant-redirects' ),
-			'kind'    => __( 'Kind', 'performant-redirects' ),
-			'match'   => __( 'Match', 'performant-redirects' ),
-			'created' => __( 'Created', 'performant-redirects' ),
+			'cb'       => '<input type="checkbox" />',
+			'source'   => __( 'Source', 'performant-redirects' ),
+			'target'   => __( 'Target', 'performant-redirects' ),
+			'kind'     => __( 'Kind', 'performant-redirects' ),
+			'match'    => __( 'Match', 'performant-redirects' ),
+			'created'  => __( 'Created', 'performant-redirects' ),
+			'hits'     => __( 'Used', 'performant-redirects' ),
+			'last_hit' => __( 'Last used', 'performant-redirects' ),
+		);
+	}
+
+	/**
+	 * The columns that sort. Newest first stays the default.
+	 *
+	 * @return array<string, array{0: string, 1: bool}>
+	 */
+	protected function get_sortable_columns(): array {
+		return array(
+			'hits'     => array( 'hits', true ),
+			'last_hit' => array( 'last_hit', true ),
 		);
 	}
 
@@ -100,7 +116,10 @@ final class RulesTable extends WP_List_Table {
 	 * @return array<string, string>
 	 */
 	protected function get_bulk_actions(): array {
-		return array( 'delete' => __( 'Delete', 'performant-redirects' ) );
+		return array(
+			'delete'       => __( 'Delete', 'performant-redirects' ),
+			'reset_counts' => __( 'Reset counts', 'performant-redirects' ),
+		);
 	}
 
 	/**
@@ -198,7 +217,27 @@ final class RulesTable extends WP_List_Table {
 				return self::match_label( (string) $item['match'] );
 			case 'created':
 				return esc_html( (string) mysql2date( get_option( 'date_format' ), get_date_from_gmt( (string) $item['created'] ) ) );
+			case 'hits':
+				return HitCounter::is_on() ? esc_html( number_format_i18n( (int) $item['hits'] ) ) : esc_html__( 'Not counting', 'performant-redirects' );
+			case 'last_hit':
+				return $this->last_used( $item );
 		}
 		return '';
+	}
+
+	/**
+	 * The last-used cell: the date, "Never", or "Not counting".
+	 *
+	 * @param array<string, mixed> $item A rule.
+	 */
+	private function last_used( array $item ): string {
+		if ( ! HitCounter::is_on() ) {
+			return esc_html__( 'Not counting', 'performant-redirects' );
+		}
+		if ( empty( $item['last_hit'] ) ) {
+			return esc_html__( 'Never', 'performant-redirects' );
+		}
+
+		return esc_html( (string) mysql2date( get_option( 'date_format' ) . ' ' . get_option( 'time_format' ), get_date_from_gmt( (string) $item['last_hit'] ) ) );
 	}
 }

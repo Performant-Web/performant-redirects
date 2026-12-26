@@ -7,6 +7,8 @@
 
 // phpcs:disable WordPress.Arrays.ArrayDeclarationSpacing, Squiz.Commenting.FunctionComment, Generic.Commenting.DocComment, WordPress.NamingConventions.PrefixAllGlobals
 
+// phpcs:disable WordPress.DB.DirectDatabaseQuery, WordPress.Arrays.ArrayDeclarationSpacing
+
 namespace Performant\Redirects\Tests;
 
 use Performant\Redirects\Cli;
@@ -245,5 +247,13 @@ class CliTest extends WP_UnitTestCase {
 		$this->assertSame( 1, $this->run_cli( 'add', array( '/page?', '/x' ) ) );
 		$this->assertNotSame( '', $this->last_message( 'error' ) );
 		$this->assertSame( 1, RuleStore::count() );
+	}
+
+	public function test_hits_reset_zeroes_counts() {
+		global $wpdb;
+		$id = RuleStore::add( array( 'source' => '/a', 'target' => '/b', 'kind' => 301 ) );
+		$wpdb->update( Lifecycle::table_names()[0], array( 'hits' => 4, 'last_hit' => '2026-01-01 00:00:00' ), array( 'id' => $id ) );
+		$this->assertSame( 0, $this->run_cli( 'hits', array( 'reset' ) ) );
+		$this->assertSame( 0, (int) $wpdb->get_var( 'SELECT hits FROM ' . Lifecycle::table_names()[0] . ' WHERE id = ' . (int) $id ) ); // phpcs:ignore WordPress.DB
 	}
 }

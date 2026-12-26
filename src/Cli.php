@@ -245,6 +245,32 @@ final class Cli {
 	}
 
 	/**
+	 * Reset every rule's hit count with `hits reset`.
+	 *
+	 * ## OPTIONS
+	 *
+	 * <reset>
+	 * : "reset" sets every count to 0 and every last-used date to never.
+	 *
+	 * @param string[] $args Positional arguments.
+	 */
+	public function hits( $args ): void {
+		self::need_tables();
+		if ( 'reset' !== ( $args[0] ?? '' ) ) {
+			WP_CLI::error( 'Use: wp performant-redirects hits reset' );
+		}
+		$total = self::ok( RuleStore::count() );
+		$bar   = WP_CLI\Utils\make_progress_bar( 'Resetting counts', (int) ceil( $total / HitCounter::BATCH ) );
+		$next  = 0;
+		do {
+			$next = HitCounter::reset_batch( $next );
+			$bar->tick();
+		} while ( null !== $next );
+		$bar->finish();
+		WP_CLI::success( 'Counts reset.' );
+	}
+
+	/**
 	 * Delete log rows older than the retention.
 	 */
 	public function prune(): void {

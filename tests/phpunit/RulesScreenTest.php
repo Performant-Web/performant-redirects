@@ -8,6 +8,8 @@
 // Test code: raw superglobals and the kill-switch constant are the point.
 // phpcs:disable WordPress.Security, WordPress.NamingConventions.PrefixAllGlobals, WordPress.DB.DirectDatabaseQuery
 
+// phpcs:disable WordPress.DB.DirectDatabaseQuery, WordPress.Arrays.ArrayDeclarationSpacing
+
 namespace Performant\Redirects\Tests;
 
 use Performant\Redirects\AddressWatcher;
@@ -297,5 +299,45 @@ class RulesScreenTest extends WP_UnitTestCase {
 		wp_set_current_user( self::factory()->user->create( array( 'role' => 'editor' ) ) );
 		$this->expectException( 'WPDieException' );
 		$this->page();
+	}
+
+	private function set_counting( bool $on ): void {
+		update_option( 'perfredir_settings', array( 'count_hits' => $on ), false );
+	}
+
+	private function set_hits( int $id, int $hits, ?string $last ): void {
+		global $wpdb;
+		$wpdb->update( Lifecycle::table_names()[0], array( 'hits' => $hits, 'last_hit' => $last ), array( 'id' => $id ) );
+	}
+
+	public function test_counting_off_shows_not_counting_and_no_never_used_link() {
+		$this->add( '/a', '/b' );
+		$this->set_counting( false );
+		$page = $this->page();
+		$this->assertStringContainsString( 'Not counting', $page );
+		$this->assertStringNotContainsString( 'Never used', $page );
+	}
+
+	public function test_counting_on_shows_counts_and_dates() {
+		$used = $this->add( '/used', '/b' );
+		$this->add( '/unused', '/b' );
+		$this->set_hits( $used, 7, '2026-01-02 03:04:00' );
+		$this->set_counting( true );
+		$page = $this->page();
+		$this->assertStringNotContainsString( 'Not counting', $page );
+		$this->assertStringContainsString( 'Never', $page );
+		$this->assertStringContainsString( '>7<', $page );
+		$this->assertStringContainsString( 'Never used', $page );
+	}
+
+	public function test_never_used_filter_lists_only_zero_hit_rules() {
+		$used = $this->add( '/used', '/b' );
+		$this->add( '/unused', '/b' );
+		$this->set_hits( $used, 3, '2026-01-02 03:04:00' );
+		$this->set_counting( true );
+		$_GET['never_used'] = '1';
+		$page               = $this->page();
+		$this->assertStringContainsString( '/unused', $page );
+		$this->assertStringNotContainsString( '/used<', $page );
 	}
 }
