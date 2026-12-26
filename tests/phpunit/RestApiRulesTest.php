@@ -1,0 +1,199 @@
+<?php
+/**
+ * RestApi: the rules routes.
+ *
+ * @package Performant\Redirects
+ */
+
+// Test code: compact request arrays, the WordPress REST globals and the kill-switch constant are the point.
+// phpcs:disable WordPress.Arrays.ArrayDeclarationSpacing.AssociativeArrayFound, WordPress.NamingConventions.PrefixAllGlobals
+
+namespace Performant\Redirects\Tests;
+
+use Performant\Redirects\Lifecycle;
+use Performant\Redirects\RuleStore;
+use WP_REST_Request;
+use WP_UnitTestCase;
+
+/**
+ * Covers the rules half of src/RestApi.php.
+ */
+class RestApiRulesTest extends WP_UnitTestCase {
+
+	public function set_up() {
+		parent::set_up();
+		remove_filter( 'query', array( $this, '_create_temporary_tables' ) );
+		remove_filter( 'query', array( $this, '_drop_temporary_tables' ) );
+		$this->drop_tables();
+		Lifecycle::install_site();
+		global $wp_rest_server;
+		$wp_rest_server = new \WP_REST_Server();
+		do_action( 'rest_api_init', $wp_rest_server );
+		wp_set_current_user( self::factory()->user->create( array( 'role' => 'administrator' ) ) );
+	}
+
+	public function tear_down() {
+		RuleStore::$cap_override = null;
+		global $wp_rest_server;
+		$wp_rest_server = null;
+		$this->drop_tables();
+		parent::tear_down();
+	}
+
+	private function drop_tables(): void {
+		global $wpdb;
+		foreach ( Lifecycle::table_names() as $table ) {
+			$wpdb->query( "DROP TABLE IF EXISTS `{$table}`" ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.DirectDatabaseQuery
+		}
+		delete_option( Lifecycle::VERSION_OPTION );
+	}
+
+	private function call( string $method, string $route, array $params = array() ) {
+		$request = new WP_REST_Request( $method, '/performant-redirects/v1' . $route );
+		foreach ( $params as $key => $value ) {
+			$request->set_param( $key, $value );
+		}
+		return rest_get_server()->dispatch( $request );
+	}
+
+	private function add( string $source, string $target ): int {
+		$response = $this->call( 'POST', '/rules', array( 'source' => $source, 'target' => $target ) );
+		$this->assertSame( 201, $response->get_status() );
+		return $response->get_data()['id'];
+	}
+
+	public function test_add_and_list(): void {
+		$id       = $this->add( '/old', '/new' );
+		$response = $this->call( 'GET', '/rules' );
+		$data     = $response->get_data();
+		$this->assertSame( 200, $response->get_status() );
+		$this->assertSame( 1, $data['total'] );
+		$this->assertSame( 1, $data['pages'] );
+		$this->assertSame( $id, $data['rules'][0]['id'] );
+		$this->assertSame( '/old', $data['rules'][0]['source'] );
+		$this->assertSame( 301, $data['rules'][0]['kind'] );
+		$this->assertNull( $data['rules'][0]['chain'] );
+		$this->assertSame( '1', (string) $response->get_headers()['X-WP-Total'] );
+	}
+
+	public function test_list_shows_a_chain(): void {
+		$this->add( '/a', '/b' );
+		$this->add( '/b', '/c' );
+		$rules  = $this->call( 'GET', '/rules' )->get_data()['rules'];
+		$chains = array_filter( wp_list_pluck( $rules, 'chain' ) );
+		$this->assertCount( 1, $chains );
+		$this->assertSame( array( '/a', '/b', '/c' ), array_values( $chains )[0] );
+	}
+
+	public function test_add_returns_warning_key(): void {
+		$response = $this->call( 'POST', '/rules', array( 'source' => '/x', 'target' => '/y' ) );
+		$this->assertArrayHasKey( 'warning', $response->get_data() );
+		$this->assertNull( $response->get_data()['warning'] );
+	}
+
+	public function test_update_and_missing(): void {
+		$id       = $this->add( '/old', '/new' );
+		$response = $this->call( 'PUT', "/rules/$id", array( 'source' => '/old', 'target' => '/other', 'kind' => 302 ) );
+		$this->assertSame( 200, $response->get_status() );
+		$this->assertSame( '/other', $response->get_data()['target'] );
+		$this->assertSame( 302, $response->get_data()['kind'] );
+
+		$missing = $this->call( 'PUT', '/rules/99999', array( 'source' => '/q', 'target' => '/r' ) );
+		$this->assertSame( 404, $missing->get_status() );
+		$this->assertSame( 'perfredir_not_found', $missing->as_error()->get_error_code() );
+	}
+
+	public function test_410_needs_no_target(): void {
+		$response = $this->call( 'POST', '/rules', array( 'source' => '/gone', 'kind' => 410 ) );
+		$this->assertSame( 201, $response->get_status() );
+	}
+
+	public function test_delete(): void {
+		$id = $this->add( '/old', '/new' );
+		$ok = $this->call( 'DELETE', "/rules/$id" );
+		$this->assertSame( 200, $ok->get_status() );
+		$this->assertSame( array( 'deleted' => true, 'id' => $id ), $ok->get_data() );
+		$this->assertSame( 404, $this->call( 'DELETE', "/rules/$id" )->get_status() );
+	}
+
+	/**
+	 * Delete is not blocked by the kill switch.
+	 *
+	 * @runInSeparateProcess
+	 * @preserveGlobalState disabled
+	 */
+	public function test_delete_works_with_the_kill_switch(): void {
+		$id = $this->add( '/old', '/new' );
+		define( 'PERFORMANT_REDIRECTS_DISABLE', true );
+		$this->assertSame( 200, $this->call( 'DELETE', "/rules/$id" )->get_status() );
+	}
+
+	public function test_loop_is_refused_with_its_chain(): void {
+		$this->add( '/a', '/b' );
+		$response = $this->call( 'POST', '/rules', array( 'source' => '/b', 'target' => '/a' ) );
+		$this->assertSame( 400, $response->get_status() );
+		$this->assertSame( 'perfredir_loop', $response->as_error()->get_error_code() );
+		$this->assertNotEmpty( $response->as_error()->get_error_data()['chain'] );
+	}
+
+	public function test_protected_source_is_refused(): void {
+		$response = $this->call( 'POST', '/rules', array( 'source' => '/wp-login.php', 'target' => '/x' ) );
+		$this->assertSame( 400, $response->get_status() );
+		$this->assertSame( 'perfredir_protected_source', $response->as_error()->get_error_code() );
+	}
+
+	public function test_duplicate_is_409(): void {
+		$this->add( '/old', '/new' );
+		$response = $this->call( 'POST', '/rules', array( 'source' => '/old', 'target' => '/z' ) );
+		$this->assertSame( 409, $response->get_status() );
+	}
+
+	public function test_cap_is_409_with_export_link(): void {
+		RuleStore::$cap_override = 1;
+		$this->add( '/one', '/two' );
+		$response = $this->call( 'POST', '/rules', array( 'source' => '/three', 'target' => '/four' ) );
+		$this->assertSame( 409, $response->get_status() );
+		$this->assertSame( 'perfredir_rule_cap', $response->as_error()->get_error_code() );
+		$this->assertStringContainsString( 'performant-redirects/v1/export', $response->as_error()->get_error_data()['export'] );
+	}
+
+	public function test_bad_args_are_400(): void {
+		$response = $this->call( 'POST', '/rules', array( 'source' => '/a', 'target' => '/b', 'kind' => 308 ) );
+		$this->assertSame( 400, $response->get_status() );
+		$this->assertSame( 400, $this->call( 'GET', '/rules', array( 'per_page' => 500 ) )->get_status() );
+	}
+
+	public function test_flatten(): void {
+		$this->add( '/a', '/b' );
+		$first = $this->add( '/b', '/c' );
+		$a     = $this->call( 'GET', '/rules', array( 'search' => '/a' ) )->get_data()['rules'][0];
+		$this->assertSame( '/a', $a['source'] );
+		$response = $this->call( 'POST', "/rules/{$a['id']}/flatten" );
+		$this->assertSame( 200, $response->get_status() );
+		$this->assertSame( '/c', $response->get_data()['target'] );
+
+		$plain = $this->call( 'POST', "/rules/$first/flatten" );
+		$this->assertSame( 200, $plain->get_status() );
+		$this->assertSame( '/c', $plain->get_data()['target'] );
+		$this->assertSame( 404, $this->call( 'POST', '/rules/99999/flatten' )->get_status() );
+	}
+
+	public function test_editor_gets_403_and_no_data(): void {
+		$id = $this->add( '/secret-source', '/secret-target' );
+		wp_set_current_user( self::factory()->user->create( array( 'role' => 'editor' ) ) );
+		$calls = array(
+			array( 'GET', '/rules' ),
+			array( 'POST', '/rules' ),
+			array( 'PUT', "/rules/$id" ),
+			array( 'DELETE', "/rules/$id" ),
+			array( 'POST', "/rules/$id/flatten" ),
+		);
+		foreach ( $calls as $call ) {
+			$response = $this->call( $call[0], $call[1], array( 'source' => '/q', 'target' => '/r' ) );
+			$this->assertSame( 403, $response->get_status(), implode( ' ', $call ) );
+			$this->assertSame( 'rest_forbidden', $response->as_error()->get_error_code() );
+			$this->assertStringNotContainsString( 'secret', wp_json_encode( $response->get_data() ) );
+		}
+		$this->assertNotNull( RuleStore::get( $id ) );
+	}
+}
