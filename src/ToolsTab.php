@@ -112,7 +112,9 @@ final class ToolsTab {
 		if ( 'tools_page_' . RulesScreen::SLUG !== $hook || 'tools' !== RulesScreen::current_tab() ) {
 			return;
 		}
-		wp_enqueue_script( self::HANDLE, plugins_url( 'assets/js/import.js', PERFREDIR_FILE ), array(), PERFREDIR_VERSION, true );
+		// wp-i18n gives the script _n() for the singular and plural counts; its strings ship as JSON.
+		wp_enqueue_script( self::HANDLE, plugins_url( 'assets/js/import.js', PERFREDIR_FILE ), array( 'wp-i18n' ), PERFREDIR_VERSION, true );
+		wp_set_script_translations( self::HANDLE, 'performant-redirects' );
 		wp_localize_script(
 			self::HANDLE,
 			'perfredirImport',
@@ -120,10 +122,6 @@ final class ToolsTab {
 				'base'  => rest_url( RestApi::NAMESPACE . '/import' ),
 				'nonce' => wp_create_nonce( 'wp_rest' ),
 				'text'  => array(
-					/* translators: %s: number of rows. */
-					'can'          => __( '%s rows can be imported.', 'performant-redirects' ),
-					/* translators: %s: number of rows. */
-					'button'       => __( 'Import %s valid rows', 'performant-redirects' ),
 					/* translators: 1: rows done, 2: rows in all. */
 					'progress'     => __( 'Imported %1$s of %2$s', 'performant-redirects' ),
 					/* translators: 1: imported, 2: skipped. */

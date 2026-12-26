@@ -7,6 +7,7 @@
 	if ( ! form || ! report || typeof perfredirImport === 'undefined' ) {
 		return;
 	}
+	const { _n, sprintf } = wp.i18n;
 	const t = perfredirImport.text;
 	const headers = { 'X-WP-Nonce': perfredirImport.nonce };
 	let cancelled = false;
@@ -31,7 +32,21 @@
 
 	function showReport( data ) {
 		report.textContent = '';
-		report.appendChild( el( 'p', fill( t.can, data.valid_count ) ) );
+		report.appendChild(
+			el(
+				'p',
+				sprintf(
+					/* translators: %s: number of rows that can be imported. */
+					_n(
+						'%s row can be imported.',
+						'%s rows can be imported.',
+						data.valid_count,
+						'performant-redirects'
+					),
+					data.valid_count
+				)
+			)
+		);
 		if ( data.errors.length ) {
 			const table = el( 'table' );
 			table.className = 'widefat striped';
@@ -47,7 +62,19 @@
 			report.appendChild( table );
 		}
 		if ( data.valid_count > 0 ) {
-			const button = el( 'button', fill( t.button, data.valid_count ) );
+			const button = el(
+				'button',
+				sprintf(
+					/* translators: %s: number of valid rows to import. */
+					_n(
+						'Import %s valid row',
+						'Import %s valid rows',
+						data.valid_count,
+						'performant-redirects'
+					),
+					data.valid_count
+				)
+			);
 			button.type = 'button';
 			button.className = 'button button-primary';
 			button.addEventListener( 'click', () => run( data, button ) );
