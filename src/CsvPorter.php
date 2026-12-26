@@ -172,7 +172,7 @@ final class CsvPorter {
 				? __( 'This address is already earlier in the file.', 'performant-redirects' )
 				: __( 'already exists', 'performant-redirects' );
 		}
-		$verdict = Guard::check( $row, $twin ? $twin : null, $state['rules'] );
+		$verdict = Guard::check( $row, $twin ? $twin : null, $state['index'] );
 		if ( in_array( $verdict['status'], array( 'loop', 'protected', 'too_long' ), true ) ) {
 			return $verdict['message'];
 		}
@@ -192,25 +192,25 @@ final class CsvPorter {
 	 */
 	private static function remember( array &$state, array $row, int $id ): void {
 		if ( isset( $state['keys'][ $row['lookup_key'] ] ) ) {
-			unset( $state['rules'][ $state['keys'][ $row['lookup_key'] ] ] );
+			$state['index']->remove( $state['keys'][ $row['lookup_key'] ] );
 		}
 		$state['keys'][ $row['lookup_key'] ] = $id;
-		$state['rules'][ $id ]               = array( 'id' => $id ) + $row;
+		$state['index']->add( array( 'id' => $id ) + $row );
 	}
 
 	/**
 	 * The stored rules in memory, so a big file does not query for every row.
 	 *
-	 * @return array{rules: array<int, array<string, mixed>>, keys: array<string, int>, next: int}
+	 * @return array{index: RuleIndex, keys: array<string, int>, next: int}
 	 */
 	private static function state(): array {
 		$state = array(
-			'rules' => array(),
+			'index' => new RuleIndex(),
 			'keys'  => array(),
 			'next'  => -1,
 		);
 		foreach ( Guard::all_rules() as $rule ) {
-			$state['rules'][ $rule['id'] ]        = $rule;
+			$state['index']->add( $rule );
 			$state['keys'][ $rule['lookup_key'] ] = $rule['id'];
 		}
 

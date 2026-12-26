@@ -203,7 +203,7 @@ v0.1 takes A. A source that belongs to a live page is shown a warning on save: "
   3. `RuleStore`: the rules table: add, update, delete, count, the one lookup, the 10,000-rule cap.
   4. `Matcher`: builds the lookup keys for a request (the exact key and one key per parent path for wildcards) and picks the winner.
   5. `Target`: builds the final address from rule and remainder; keeps the host from the rule (Must never 6).
-  6. `Guard`: protected sources, loop and chain detection, the "live page" warning.
+  6. `Guard`: protected sources, loop and chain detection, the "live page" warning. It follows chains through `RuleIndex`, an in-memory map of rules by lookup key and by target path, so a check does not scan every rule (a 5,000-row import against 10,000 rules).
   7. `RequestHandler`: the two hooks, the kill switch, the method check, sends the redirect or the 410.
   8. `NotFoundLog`: the upsert, ignore list, cap, referrer host.
   9. `LogPruner`: retention and "Clear log" as batched jobs (CORE C5).
