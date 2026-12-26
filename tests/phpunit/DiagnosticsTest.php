@@ -10,6 +10,7 @@
 
 namespace Performant\Redirects\Tests;
 
+use Performant\Redirects\Diagnostics;
 use Performant\Redirects\Lifecycle;
 use Performant\Redirects\RuleStore;
 use Performant\Redirects\RulesScreen;
@@ -18,7 +19,7 @@ use WP_UnitTestCase;
 use WPDieException;
 
 /**
- * Covers Lifecycle::diagnostics() and SettingsTab::render().
+ * Covers Diagnostics::diagnostics() and SettingsTab::render().
  */
 class DiagnosticsTest extends WP_UnitTestCase {
 
@@ -46,7 +47,7 @@ class DiagnosticsTest extends WP_UnitTestCase {
 	}
 
 	private function section(): array {
-		add_filter( 'debug_information', array( Lifecycle::class, 'debug_information' ) );
+		add_filter( 'debug_information', array( Diagnostics::class, 'debug_information' ) );
 		$info = apply_filters( 'debug_information', array() );
 		return $info['performant-redirects']['fields'];
 	}
@@ -123,7 +124,7 @@ class DiagnosticsTest extends WP_UnitTestCase {
 			wp_cache_delete( 'notoptions', 'options' );
 		}
 		$before = $wpdb->num_queries;
-		Lifecycle::debug_information( array() );
+		Diagnostics::debug_information( array() );
 		$this->assertLessThanOrEqual( 5, $wpdb->num_queries - $before );
 	}
 
@@ -151,6 +152,20 @@ class DiagnosticsTest extends WP_UnitTestCase {
 		$this->assertStringContainsString( 'Rules in a chain: 1', $html );
 		$this->assertStringContainsString( 'Problems: None', $html );
 		$this->assertStringNotContainsString( 'secret-one', $html );
+	}
+
+	public function test_the_info_filter_is_added_only_in_admin(): void {
+		$hook = array( Diagnostics::class, 'debug_information' );
+		remove_all_filters( 'debug_information' );
+
+		set_current_screen( 'front' );
+		Diagnostics::register();
+		$this->assertFalse( has_filter( 'debug_information', $hook ) );
+
+		set_current_screen( 'dashboard' );
+		Diagnostics::register();
+		$this->assertNotFalse( has_filter( 'debug_information', $hook ) );
+		set_current_screen( 'front' );
 	}
 
 	public function test_an_editor_gets_403_on_the_screen(): void {

@@ -29,6 +29,7 @@ final class Plugin {
 		self::$booted = true;
 
 		Lifecycle::register();
+		Diagnostics::register();
 		RequestHandler::register();
 		LogPruner::register();
 		RestApi::register();
