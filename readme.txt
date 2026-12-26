@@ -42,6 +42,7 @@ A refused rule or a missing id exits with status 1.
 == Changelog ==
 
 = 0.1.0 =
+* Copy diagnostics: a Performant Redirects section in Site Health → Info and a copy box on the Settings tab, with versions, counts and settings only.
 * Uninstall removes the tables, settings and scheduled events on every site of a network, unless "Keep redirects and the log when the plugin is deleted" is ticked.
 * Privacy: suggested privacy-policy text saying what the 404 log keeps and for how long.
 * WP-CLI: list, add, delete, import, export, log, log clear and prune.

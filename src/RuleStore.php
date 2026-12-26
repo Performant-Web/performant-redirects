@@ -179,10 +179,11 @@ final class RuleStore {
 	/**
 	 * Every rule, in one query (at most MAX_RULES rows).
 	 *
+	 * @param bool $table_checked The caller has just checked that the table exists.
 	 * @return array<int, array<string, mixed>>|WP_Error
 	 */
-	public static function all() {
-		$missing = self::missing_table();
+	public static function all( bool $table_checked = false ) {
+		$missing = $table_checked ? null : self::missing_table();
 		if ( $missing ) {
 			return $missing;
 		}

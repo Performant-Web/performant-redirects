@@ -70,10 +70,12 @@ final class Guard {
 	/**
 	 * The chain of every stored rule that has one, by rule id.
 	 *
+	 * @param bool $table_checked The caller has just checked that the rules table exists.
 	 * @return array<int, string[]>
 	 */
-	public static function chains(): array {
-		$rules  = self::all_rules();
+	public static function chains( bool $table_checked = false ): array {
+		$all    = RuleStore::all( $table_checked );
+		$rules  = is_wp_error( $all ) ? array() : $all;
 		$index  = new RuleIndex( $rules );
 		$chains = array();
 		foreach ( $rules as $rule ) {
