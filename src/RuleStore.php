@@ -177,6 +177,22 @@ final class RuleStore {
 	}
 
 	/**
+	 * Every rule, in one query (at most MAX_RULES rows).
+	 *
+	 * @return array<int, array<string, mixed>>|WP_Error
+	 */
+	public static function all() {
+		$missing = self::missing_table();
+		if ( $missing ) {
+			return $missing;
+		}
+		global $wpdb;
+		$rows = $wpdb->get_results( 'SELECT * FROM ' . self::table() . ' ORDER BY id DESC LIMIT ' . (int) self::MAX_RULES, ARRAY_A );
+
+		return array_map( array( self::class, 'typed' ), (array) $rows );
+	}
+
+	/**
 	 * The one lookup: every rule stored under any of these keys. Never an error: a visitor must not see one.
 	 *
 	 * @param string[] $keys From Matcher::keys().

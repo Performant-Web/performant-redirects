@@ -32,6 +32,7 @@ final class Plugin {
 		RequestHandler::register();
 		LogPruner::register();
 		RestApi::register();
+		RulesScreen::register();
 
 		/**
 		 * Fires once the plugin has booted.
