@@ -15,9 +15,9 @@ use WP_Site;
 final class Lifecycle {
 
 	/**
-	 * The schema version of this code. Raise it, and add a step to install_site(), when a table changes.
+	 * The schema version of this code. Raise it when Schema changes; '2' added hits, last_hit and origin to rules.
 	 */
-	public const DB_VERSION = '1';
+	public const DB_VERSION = '2';
 
 	/**
 	 * Option holding the installed schema version (autoload no).
@@ -92,16 +92,17 @@ final class Lifecycle {
 	}
 
 	/**
-	 * Create or update this site's tables (idempotent) and record the version when both exist.
+	 * Create or update this site's tables (idempotent) and record the version when both exist with every column.
 	 */
 	public static function install_site(): void {
 		require_once ABSPATH . 'wp-admin/includes/upgrade.php';
 
-		foreach ( self::schemas() as $sql ) {
+		list( $rules, $log ) = self::table_names();
+		foreach ( Schema::statements( $rules, $log ) as $sql ) {
 			dbDelta( $sql );
 		}
 
-		if ( array() === self::table_errors() ) {
+		if ( array() === self::table_errors() && Schema::rules_columns_present( $rules ) ) {
 			update_option( self::VERSION_OPTION, self::DB_VERSION, false );
 		}
 	}
@@ -232,45 +233,6 @@ final class Lifecycle {
 	public static function table_names(): array {
 		global $wpdb;
 		return array( $wpdb->prefix . 'perfredir_rules', $wpdb->prefix . 'perfredir_log' );
-	}
-
-	/**
-	 * The CREATE TABLE statements for the current site, in the shape dbDelta needs.
-	 *
-	 * @return string[]
-	 */
-	private static function schemas(): array {
-		global $wpdb;
-
-		$charset             = $wpdb->get_charset_collate();
-		list( $rules, $log ) = self::table_names();
-
-		return array(
-			"CREATE TABLE {$rules} (
-  id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
-  lookup_key char(40) NOT NULL,
-  source varchar(1000) NOT NULL,
-  `match` varchar(8) NOT NULL,
-  target varchar(2000) NOT NULL,
-  kind smallint(5) unsigned NOT NULL,
-  created datetime NOT NULL,
-  PRIMARY KEY  (id),
-  UNIQUE KEY lookup_key (lookup_key)
-) {$charset};",
-			"CREATE TABLE {$log} (
-  id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
-  address_key char(40) NOT NULL,
-  address varchar(255) NOT NULL,
-  referrer_host varchar(191) NULL,
-  hits int(10) unsigned NOT NULL,
-  first_seen datetime NOT NULL,
-  last_seen datetime NOT NULL,
-  PRIMARY KEY  (id),
-  UNIQUE KEY address_key (address_key),
-  KEY last_seen (last_seen),
-  KEY hits (hits)
-) {$charset};",
-		);
 	}
 
 	/**

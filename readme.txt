@@ -41,6 +41,10 @@ A refused rule or a missing id exits with status 1.
 
 == Changelog ==
 
+= 0.2.0 =
+* In development.
+* Upgrade: the rules table gains hit count, last hit and origin columns (schema version 2); existing rules keep their values.
+
 = 0.1.0 =
 * Copy diagnostics: a Performant Redirects section in Site Health → Info and a copy box on the Settings tab, with versions, counts and settings only.
 * Uninstall removes the tables, settings and scheduled events on every site of a network, unless "Keep redirects and the log when the plugin is deleted" is ticked.
