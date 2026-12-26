@@ -10,6 +10,7 @@
 
 namespace Performant\Redirects\Tests;
 
+use Performant\Redirects\AddressWatcher;
 use Performant\Redirects\Guard;
 use Performant\Redirects\Lifecycle;
 use Performant\Redirects\RulesScreen;
@@ -208,5 +209,93 @@ class RulesScreenTest extends WP_UnitTestCase {
 	public function test_the_list_shows_exact_with_query_for_a_query_rule() {
 		$this->add( '/page?m=1', '/page' );
 		$this->assertStringContainsString( 'Exact, with query', $this->page() );
+	}
+
+	private function add_automatic( string $source, string $target ): int {
+		$checked = RuleStore::validate(
+			array(
+				'source' => $source,
+				'target' => $target,
+				'kind'   => 301,
+			)
+		);
+		$id      = RuleStore::insert( $checked, 'auto' );
+		$this->assertIsInt( $id );
+		return $id;
+	}
+
+	private function skip_entries( array $reasons ): void {
+		$entries = array();
+		foreach ( $reasons as $i => $reason ) {
+			$entries[] = array(
+				'reason' => $reason,
+				'old'    => '/old-' . $i,
+				'new'    => '/new-' . $i,
+				'time'   => time(),
+			);
+		}
+		update_option( AddressWatcher::SKIPPED_OPTION, $entries, false );
+	}
+
+	public function test_an_automatic_rule_is_labelled_added_automatically() {
+		$this->add_automatic( '/about', '/about-us' );
+		$this->add( '/typed', '/elsewhere' );
+		$html = $this->page();
+		$this->assertSame( 1, substr_count( $html, '<span class="perfredir-auto">Added automatically</span>' ) );
+	}
+
+	public function test_the_added_automatically_view_lists_only_automatic_rules() {
+		$this->add_automatic( '/auto-source', '/auto-target' );
+		$this->add( '/typed-source', '/typed-target' );
+		$_GET['origin'] = 'auto';
+		$html           = $this->page();
+		$this->assertStringContainsString( '/auto-source', $html );
+		$this->assertStringNotContainsString( '/typed-source', $html );
+	}
+
+	public function test_the_all_view_lists_both_kinds() {
+		$this->add_automatic( '/auto-source', '/auto-target' );
+		$this->add( '/typed-source', '/typed-target' );
+		$html = $this->page();
+		$this->assertStringContainsString( '/auto-source', $html );
+		$this->assertStringContainsString( '/typed-source', $html );
+	}
+
+	public function test_one_skipped_change_shows_its_reason_on_the_rules_tab() {
+		$this->skip_entries( array( 'loop' ) );
+		$this->assertStringContainsString( '1 address change was not redirected: it would make a loop', $this->page() );
+	}
+
+	public function test_several_skipped_changes_list_the_newest_five() {
+		$this->skip_entries( array( 'front_page', 'protected', 'loop', 'front_page', 'protected', 'loop', 'front_page' ) );
+		$html = $this->page();
+		$this->assertStringContainsString( '7 address changes were not redirected', $html );
+		$this->assertStringContainsString( '/old-0 → /new-0: it is the front page', $html );
+		$this->assertStringContainsString( '/old-4 → /new-4', $html );
+		$this->assertStringNotContainsString( '/old-5', $html );
+	}
+
+	public function test_a_cap_skip_links_to_the_export() {
+		$this->skip_entries( array( 'cap' ) );
+		$html = $this->page();
+		$this->assertStringContainsString( 'the 10,000-redirect limit is reached', $html );
+		$this->assertStringContainsString( 'tab=tools', $html );
+	}
+
+	public function test_dismiss_removes_the_skipped_line() {
+		$this->skip_entries( array( 'protected' ) );
+		AddressWatcher::clear_skipped();
+		$this->assertStringNotContainsString( 'not redirected', $this->page() );
+		$this->assertFalse( get_option( AddressWatcher::SKIPPED_OPTION, false ) );
+	}
+
+	public function test_no_skipped_entries_shows_no_line() {
+		$this->assertStringNotContainsString( 'not redirected', $this->page() );
+	}
+
+	public function test_an_editor_gets_no_access_to_the_rules_tab() {
+		wp_set_current_user( self::factory()->user->create( array( 'role' => 'editor' ) ) );
+		$this->expectException( 'WPDieException' );
+		$this->page();
 	}
 }

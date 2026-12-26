@@ -65,7 +65,7 @@ final class RulesTable extends WP_List_Table {
 	public function prepare_items(): void {
 		$search = isset( $_GET['s'] ) ? sanitize_text_field( wp_unslash( $_GET['s'] ) ) : ''; // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- A search, not a change.
 		$paged  = isset( $_GET['paged'] ) ? absint( $_GET['paged'] ) : 1; // phpcs:ignore WordPress.Security.NonceVerification.Recommended
-		$list   = RuleStore::list( max( 1, $paged ), self::PER_PAGE, $search );
+		$list   = RuleStore::list( max( 1, $paged ), self::PER_PAGE, $search, RulesScreen::current_origin() );
 		$total  = is_wp_error( $list ) ? 0 : $list['total'];
 
 		$this->_column_headers = array( $this->get_columns(), array(), array(), 'source' );
@@ -130,8 +130,11 @@ final class RulesTable extends WP_List_Table {
 	 * @param array<string, mixed> $item A rule.
 	 */
 	protected function column_source( $item ): string {
-		$id   = (int) $item['id'];
-		$out  = '<strong><code>' . esc_html( $item['source'] ) . '</code></strong>';
+		$id  = (int) $item['id'];
+		$out = '<strong><code>' . esc_html( $item['source'] ) . '</code></strong>';
+		if ( 'auto' === ( $item['origin'] ?? '' ) ) {
+			$out .= '<br /><span class="perfredir-auto">' . esc_html__( 'Added automatically', 'performant-redirects' ) . '</span>';
+		}
 		$edit = add_query_arg( 'edit', $id, $this->base_url ) . '#perfredir-form';
 		$acts = array(
 			'edit'   => '<a href="' . esc_url( $edit ) . '">' . esc_html__( 'Edit', 'performant-redirects' ) . '</a>',

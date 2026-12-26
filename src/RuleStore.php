@@ -28,6 +28,11 @@ final class RuleStore {
 	public const KINDS = array( 301, 302, 307, 410 );
 
 	/**
+	 * Who made a rule: the owner, or AddressWatcher.
+	 */
+	public const ORIGINS = array( 'auto', 'manual' );
+
+	/**
 	 * Test-only seam: a lower cap. Null means MAX_RULES.
 	 *
 	 * @var int|null
@@ -132,8 +137,11 @@ final class RuleStore {
 			return $checked;
 		}
 
+		// The owner has taken the rule over, so a later change back never deletes it (SPEC F12).
+		$checked['origin'] = 'manual';
+
 		global $wpdb;
-		$done = $wpdb->update( self::table(), $checked, array( 'id' => (int) $id ), array( '%s', '%s', '%s', '%s', '%d' ), array( '%d' ) );
+		$done = $wpdb->update( self::table(), $checked, array( 'id' => (int) $id ), array( '%s', '%s', '%s', '%s', '%d', '%s' ), array( '%d' ) );
 		if ( false === $done ) {
 			return new WP_Error( 'perfredir_db', __( 'The redirect could not be saved.', 'performant-redirects' ) );
 		}
@@ -196,9 +204,10 @@ final class RuleStore {
 	 * @param int    $page     Page number, from 1.
 	 * @param int    $per_page Rules per page.
 	 * @param string $search   Text to find in a source or a target.
+	 * @param string $origin   'auto' or 'manual' to list only that kind; anything else lists both.
 	 * @return array{rows: array<int, array<string, mixed>>, total: int}|WP_Error
 	 */
-	public static function list( $page, $per_page = 50, $search = '' ) {
+	public static function list( $page, $per_page = 50, $search = '', string $origin = '' ) {
 		$missing = self::missing_table();
 		if ( $missing ) {
 			return $missing;
@@ -208,6 +217,9 @@ final class RuleStore {
 		$offset   = ( max( 1, (int) $page ) - 1 ) * $per_page;
 		$like     = '%' . $wpdb->esc_like( (string) $search ) . '%';
 		$where    = '' === (string) $search ? '1=1' : $wpdb->prepare( '(source LIKE %s OR target LIKE %s)', $like, $like );
+		if ( in_array( $origin, self::ORIGINS, true ) ) {
+			$where .= $wpdb->prepare( ' AND origin = %s', $origin );
+		}
 
 		$total = (int) $wpdb->get_var( 'SELECT COUNT(*) FROM ' . self::table() . " WHERE {$where}" );
 		$rows  = $wpdb->get_results(

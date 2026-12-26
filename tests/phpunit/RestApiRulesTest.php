@@ -10,6 +10,7 @@
 
 namespace Performant\Redirects\Tests;
 
+use Performant\Redirects\AddressWatcher;
 use Performant\Redirects\Guard;
 use Performant\Redirects\Lifecycle;
 use Performant\Redirects\RuleStore;
@@ -225,5 +226,56 @@ class RestApiRulesTest extends WP_UnitTestCase {
 			$this->assertStringNotContainsString( 'secret', wp_json_encode( $response->get_data() ) );
 		}
 		$this->assertNotNull( RuleStore::get( $id ) );
+	}
+
+	private function add_automatic( string $source, string $target ): int {
+		$checked = RuleStore::validate(
+			array(
+				'source' => $source,
+				'target' => $target,
+				'kind'   => 301,
+			)
+		);
+		return RuleStore::insert( $checked, 'auto' );
+	}
+
+	public function test_each_rule_says_its_origin(): void {
+		$this->add( '/typed', '/a' );
+		$this->add_automatic( '/auto', '/b' );
+		$rules   = $this->call( 'GET', '/rules' )->get_data()['rules'];
+		$origins = array_column( $rules, 'origin', 'source' );
+		$this->assertSame( 'manual', $origins['/typed'] );
+		$this->assertSame( 'auto', $origins['/auto'] );
+	}
+
+	public function test_origin_filter_lists_only_that_origin(): void {
+		$this->add( '/typed', '/a' );
+		$this->add_automatic( '/auto', '/b' );
+		$auto   = $this->call( 'GET', '/rules', array( 'origin' => 'auto' ) );
+		$manual = $this->call( 'GET', '/rules', array( 'origin' => 'manual' ) );
+		$this->assertSame( 200, $auto->get_status() );
+		$this->assertSame( array( '/auto' ), array_column( $auto->get_data()['rules'], 'source' ) );
+		$this->assertSame( array( '/typed' ), array_column( $manual->get_data()['rules'], 'source' ) );
+	}
+
+	public function test_any_other_origin_is_400(): void {
+		$this->assertSame( 400, $this->call( 'GET', '/rules', array( 'origin' => 'x' ) )->get_status() );
+	}
+
+	public function test_editing_an_automatic_rule_makes_it_manual(): void {
+		$id = $this->add_automatic( '/auto', '/b' );
+		$this->assertSame( 200, $this->call( 'PUT', "/rules/$id", array( 'source' => '/auto', 'target' => '/c' ) )->get_status() );
+		$this->assertSame( 'manual', RuleStore::get( $id )['origin'] );
+	}
+
+	public function test_dismiss_clears_the_skipped_list_and_an_editor_gets_403(): void {
+		update_option( AddressWatcher::SKIPPED_OPTION, array( array( 'reason' => 'loop', 'old' => '/a', 'new' => '/b', 'time' => time() ) ), false );
+		wp_set_current_user( self::factory()->user->create( array( 'role' => 'editor' ) ) );
+		$this->assertSame( 403, $this->call( 'DELETE', '/rules/skipped' )->get_status() );
+		$this->assertNotEmpty( get_option( AddressWatcher::SKIPPED_OPTION ) );
+
+		wp_set_current_user( self::factory()->user->create( array( 'role' => 'administrator' ) ) );
+		$this->assertSame( 200, $this->call( 'DELETE', '/rules/skipped' )->get_status() );
+		$this->assertFalse( get_option( AddressWatcher::SKIPPED_OPTION, false ) );
 	}
 }
