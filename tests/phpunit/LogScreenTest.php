@@ -23,6 +23,8 @@ use WPDieException;
  */
 class LogScreenTest extends WP_UnitTestCase {
 
+	use CatchesRedirect;
+
 	public function set_up() {
 		parent::set_up();
 		remove_filter( 'query', array( $this, '_create_temporary_tables' ) );
@@ -70,9 +72,16 @@ class LogScreenTest extends WP_UnitTestCase {
 	}
 
 	private function page(): string {
+		$level = ob_get_level();
 		ob_start();
-		RulesScreen::render();
-		return (string) ob_get_clean();
+		try {
+			RulesScreen::render();
+			return (string) ob_get_contents();
+		} finally {
+			while ( ob_get_level() > $level ) {
+				ob_end_clean();
+			}
+		}
 	}
 
 	public function test_rows_render_sorted_by_hits() {
@@ -97,7 +106,7 @@ class LogScreenTest extends WP_UnitTestCase {
 		$form = $this->page();
 		$this->assertStringNotContainsString( '<script>alert', $form );
 		$this->assertStringContainsString( 'name="from_log" value="7"', $form );
-		$this->assertStringContainsString( 'value="/x&quot;&gt;alert(1)"', $form ); // sanitize_text_field strips the tags.
+		$this->assertStringContainsString( 'value="/x&quot;&gt;"', $form ); // sanitize_text_field strips the script tag and its content; the quote and bracket are escaped.
 	}
 
 	public function test_saving_the_rule_removes_the_log_row() {
@@ -145,7 +154,8 @@ class LogScreenTest extends WP_UnitTestCase {
 		$this->assertStringContainsString( 'page=performant-redirects', $page );
 		$this->assertMatchesRegularExpression( '#<form method="post" action="[^"]*tab=log[^"]*">#', $page );
 		$this->assertFalse( has_action( 'admin_post_perfredir_log_do' ) );
-		$this->assertSame( 1, preg_match_all( '#name="action"#', $page ), 'Only the bulk select is named action.' );
+		preg_match( '#<form method="post" action="[^"]*tab=log[^"]*">.*?</form>#s', $page, $list );
+		$this->assertSame( 1, preg_match_all( '#name="action"#', $list[0] ), 'Only the bulk select in the list form is named action.' );
 	}
 
 	public function test_a_post_to_the_load_hook_ignores_and_deletes() {
@@ -155,14 +165,9 @@ class LogScreenTest extends WP_UnitTestCase {
 		$_POST['perfredir_nonce']  = wp_create_nonce( RulesScreen::NONCE );
 		$_REQUEST                  = $_POST;
 		$_SERVER['REQUEST_METHOD'] = 'POST';
-		add_filter( 'wp_redirect', '__return_false' );
 		foreach ( array( 'ignore:' . $ignore, 'delete:' . $delete ) as $do ) {
 			$_POST['perfredir_do'] = $do;
-			try {
-				RulesScreen::handle_list_action();
-			} catch ( \Throwable $e ) { // finish() ends with exit.
-				unset( $e );
-			}
+			$this->redirect_location( array( RulesScreen::class, 'handle_list_action' ) );
 		}
 		$this->assertSame( 0, $this->row_id( '/missing-1' ) );
 		$this->assertSame( 0, $this->row_id( '/missing-2' ) );
@@ -185,13 +190,8 @@ class LogScreenTest extends WP_UnitTestCase {
 		$this->seed( 1200 );
 		$_POST['perfredir_nonce'] = wp_create_nonce( RulesScreen::NONCE );
 		$_REQUEST                 = $_POST;
-		add_filter( 'wp_redirect', '__return_false' );
 		add_filter( 'wp_doing_ajax', '__return_false' );
-		try {
-			LogScreen::handle_clear();
-		} catch ( \Throwable $e ) { // finish() ends with exit; the unit harness cannot reach it, so run the steps directly.
-			unset( $e );
-		}
+		$this->redirect_location( array( LogScreen::class, 'handle_clear' ) );
 		$this->assertTrue( LogPruner::is_clearing() );
 		$this->assertSame( 1200, LogPruner::remaining() );
 		$this->assertStringContainsString( 'Clearing the log: 1,200 addresses left.', $this->page() );

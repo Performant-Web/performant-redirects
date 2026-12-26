@@ -51,20 +51,24 @@ class ToolsAndSettingsTest extends WP_UnitTestCase {
 		RuleStore::add(
 			array(
 				'source' => '/old',
-				'target' => '=cmd',
+				'target' => '/new',
 				'kind'   => 301,
 			)
 		);
+		global $wpdb;
+		$wpdb->update( Lifecycle::table_names()[0], array( 'target' => '=cmd' ), array( 'source' => '/old' ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery -- A stored value a rule form would refuse.
 		$_POST['perfredir_nonce']    = wp_create_nonce( RulesScreen::NONCE );
 		$_REQUEST['perfredir_nonce'] = $_POST['perfredir_nonce'];
+		ToolsTab::$terminator        = '__return_null';
 		ob_start();
 		try {
 			ToolsTab::handle_export();
-		} catch ( \Throwable $e ) {
-			unset( $e ); // The handler ends with exit.
+			$out = (string) ob_get_contents();
+		} finally {
+			ob_end_clean();
+			ToolsTab::$terminator = null;
 		}
-		$out = (string) ob_get_clean();
-		$this->assertStringStartsWith( 'source,target,kind,match', $out );
+		$this->assertStringStartsWith( '"source","target","kind","match"', $out );
 		$this->assertStringContainsString( "'=cmd", $out );
 		$this->assertStringNotContainsString( ',=cmd', $out );
 	}
