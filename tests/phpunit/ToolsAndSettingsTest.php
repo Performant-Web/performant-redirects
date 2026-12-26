@@ -33,8 +33,10 @@ class ToolsAndSettingsTest extends WP_UnitTestCase {
 	}
 
 	public function tear_down() {
-		$_GET  = array();
-		$_POST = array();
+		$_GET     = array();
+		$_POST    = array();
+		$_REQUEST = array();
+		$_FILES   = array();
 		delete_option( 'perfredir_settings' );
 		$this->drop_tables();
 		parent::tear_down();
@@ -112,20 +114,65 @@ class ToolsAndSettingsTest extends WP_UnitTestCase {
 	}
 
 	/**
-	 * Each handler refuses an editor.
+	 * Each handler refuses an editor with a 403, from its own capability check.
 	 *
 	 * @dataProvider handlers
 	 * @param callable $handler A handler.
 	 */
 	public function test_an_editor_gets_403( $handler ): void {
 		wp_set_current_user( self::factory()->user->create( array( 'role' => 'editor' ) ) );
+		$status = null;
+		add_filter(
+			'wp_die_handler',
+			static function () use ( &$status ) {
+				return static function ( $message, $title, $args ) use ( &$status ) {
+					$status = $args['response'] ?? null;
+					throw new \RuntimeException( (string) $message );
+				};
+			},
+			99
+		);
 		try {
 			$handler();
 			$this->fail( 'No die.' );
-		} catch ( WPDieException $e ) {
-			unset( $e );
-			$this->assertSame( 403, 403 );
+		} catch ( \RuntimeException $e ) {
+			$this->assertSame( 403, $status );
+			$this->assertStringContainsString( 'administrator', $e->getMessage() );
 		}
+	}
+
+	public function test_a_no_js_check_shows_the_bad_line_and_saves_nothing(): void {
+		$file = wp_tempnam( 'perfredir' );
+		file_put_contents( $file, "source,target,kind,match\n/a,/b,301,exact\n,/x,301,exact\n/c,/d,301,exact\n" ); // phpcs:ignore WordPress.WP.AlternativeFunctions
+		$_FILES['file']              = array( 'tmp_name' => $file );
+		$_POST['perfredir_nonce']    = wp_create_nonce( RulesScreen::NONCE );
+		$_REQUEST['perfredir_nonce'] = $_POST['perfredir_nonce'];
+		// RulesScreen::finish() redirects and exits; the redirect filter ends the test before the exit.
+		add_filter(
+			'wp_redirect',
+			static function () {
+				throw new \RuntimeException( 'redirected' );
+			}
+		);
+		try {
+			ToolsTab::handle_check();
+			$this->fail( 'Expected the redirect after the check.' );
+		} catch ( \RuntimeException $e ) {
+			$this->assertSame( 'redirected', $e->getMessage() );
+		} finally {
+			wp_delete_file( $file );
+		}
+		$report = get_transient( 'perfredir_check_' . get_current_user_id() );
+		$this->assertSame( 2, $report['valid'] );
+		$this->assertSame( 3, $report['errors'][0]['line'] );
+		$this->assertSame( 0, RuleStore::count() );
+
+		ob_start();
+		ToolsTab::render();
+		$html = (string) ob_get_clean();
+		$this->assertStringContainsString( '2 rows can be imported.', $html );
+		$this->assertStringContainsString( '<td>3</td><td>' . esc_html( $report['errors'][0]['reason'] ) . '</td>', $html );
+		$this->assertSame( 0, RuleStore::count() );
 	}
 
 	/**

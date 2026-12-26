@@ -50,4 +50,5 @@ A refused rule or a missing id exits with status 1.
 * Settings: an ignore path such as /tmp/* keeps its slash when saved.
 * In development.
 * Tools → Redirects: the Rules tab with the list, add and edit form, delete and flatten.
+* Tools → Redirects: the Tools tab (CSV check, import with progress and cancel, export) and the Settings tab (log retention, ignore list, keep data).
 * Tools → Redirects: the 404 log tab, sorted by hits, with Redirect this, Ignore, Delete, bulk delete, Log full and Clear log with progress.
