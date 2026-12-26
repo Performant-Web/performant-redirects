@@ -10,7 +10,7 @@ namespace Performant\Redirects;
 use WP_Error;
 
 /**
- * The tab and its form handlers (admin-post.php, nonce and manage_options). No delete runs here
+ * The tab and its form handlers (nonce and manage_options; the list on the screen's load, Clear log on admin-post.php). No delete runs here
  * over more than the rows asked for; "Clear log" only schedules LogPruner's steps (F5).
  */
 final class LogScreen {
@@ -27,7 +27,6 @@ final class LogScreen {
 		if ( ! is_admin() ) {
 			return;
 		}
-		add_action( 'admin_post_perfredir_log_do', array( self::class, 'handle_do' ) );
 		add_action( 'admin_post_perfredir_log_clear', array( self::class, 'handle_clear' ) );
 		add_action( 'admin_enqueue_scripts', array( self::class, 'enqueue' ) );
 	}
@@ -72,7 +71,8 @@ final class LogScreen {
 	}
 
 	/**
-	 * Delete, Ignore and bulk Delete.
+	 * Delete, Ignore and bulk Delete. Called from the screen's load hook (RulesScreen::handle_list_action),
+	 * not admin-post.php: the list's bulk <select name="action"> would clash with a hidden "action" field.
 	 */
 	public static function handle_do(): void {
 		self::guard();
@@ -93,6 +93,21 @@ final class LogScreen {
 			),
 			array( 'tab' => 'log' )
 		);
+	}
+
+	/**
+	 * The tab and the list's paging, search and sorting, so the form posts back to the same view.
+	 *
+	 * @return array<string, string>
+	 */
+	private static function list_args(): array {
+		$args = array( 'tab' => 'log' );
+		foreach ( array( 'paged', 's', 'orderby', 'order' ) as $key ) {
+			if ( isset( $_GET[ $key ] ) && is_scalar( $_GET[ $key ] ) ) { // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Only rebuilds the view's address.
+				$args[ $key ] = sanitize_text_field( wp_unslash( (string) $_GET[ $key ] ) ); // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+			}
+		}
+		return $args;
 	}
 
 	/**
@@ -162,7 +177,7 @@ final class LogScreen {
 		$table->prepare_items();
 		echo '<form method="get"><input type="hidden" name="page" value="' . esc_attr( RulesScreen::SLUG ) . '" /><input type="hidden" name="tab" value="log" />';
 		$table->search_box( __( 'Search addresses', 'performant-redirects' ), 'perfredir-log-search' );
-		echo '</form><form method="post" action="' . esc_url( admin_url( 'admin-post.php' ) ) . '"><input type="hidden" name="action" value="perfredir_log_do" />';
+		echo '</form><form method="post" action="' . esc_url( RulesScreen::url( self::list_args() ) ) . '">';
 		wp_nonce_field( RulesScreen::NONCE, 'perfredir_nonce' );
 		$table->display();
 		echo '</form>';

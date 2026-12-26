@@ -137,6 +137,40 @@ class LogScreenTest extends WP_UnitTestCase {
 		$this->assertSame( 1, LogPruner::remaining() );
 	}
 
+	public function test_the_list_form_posts_to_the_screen_without_an_action_field() {
+		$this->seed( 2 );
+		$_GET['paged'] = '1';
+		$page          = $this->page();
+		$this->assertStringNotContainsString( 'value="perfredir_log_do"', $page );
+		$this->assertStringContainsString( 'page=performant-redirects', $page );
+		$this->assertMatchesRegularExpression( '#<form method="post" action="[^"]*tab=log[^"]*">#', $page );
+		$this->assertFalse( has_action( 'admin_post_perfredir_log_do' ) );
+		$this->assertSame( 1, preg_match_all( '#name="action"#', $page ), 'Only the bulk select is named action.' );
+	}
+
+	public function test_a_post_to_the_load_hook_ignores_and_deletes() {
+		$this->seed( 4 );
+		$ignore                    = $this->row_id( '/missing-1' );
+		$delete                    = $this->row_id( '/missing-2' );
+		$_POST['perfredir_nonce']  = wp_create_nonce( RulesScreen::NONCE );
+		$_REQUEST                  = $_POST;
+		$_SERVER['REQUEST_METHOD'] = 'POST';
+		add_filter( 'wp_redirect', '__return_false' );
+		foreach ( array( 'ignore:' . $ignore, 'delete:' . $delete ) as $do ) {
+			$_POST['perfredir_do'] = $do;
+			try {
+				RulesScreen::handle_list_action();
+			} catch ( \Throwable $e ) { // finish() ends with exit.
+				unset( $e );
+			}
+		}
+		$this->assertSame( 0, $this->row_id( '/missing-1' ) );
+		$this->assertSame( 0, $this->row_id( '/missing-2' ) );
+		$this->assertContains( '/missing-1', NotFoundLog::settings()['ignored_paths'] );
+		$this->assertSame( 2, LogPruner::remaining() );
+		$_SERVER['REQUEST_METHOD'] = 'GET';
+	}
+
 	public function test_log_full_line_at_2000_rows() {
 		$this->seed( 1999 );
 		$this->assertStringNotContainsString( 'Log full', $this->page() );
