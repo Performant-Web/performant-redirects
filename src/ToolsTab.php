@@ -31,6 +31,13 @@ final class ToolsTab {
 	}
 
 	/**
+	 * Ends the export. Tests replace it so they never reach exit.
+	 *
+	 * @var callable|null
+	 */
+	public static $terminator = null;
+
+	/**
 	 * Stop anyone but an administrator, and check the nonce.
 	 */
 	private static function guard(): void {
@@ -46,10 +53,16 @@ final class ToolsTab {
 	public static function handle_export(): void {
 		self::guard();
 		$host = (string) wp_parse_url( home_url(), PHP_URL_HOST );
-		nocache_headers();
-		header( 'Content-Type: text/csv; charset=utf-8' );
-		header( 'Content-Disposition: attachment; filename="' . sanitize_file_name( "redirects-{$host}-" . gmdate( 'Y-m-d' ) . '.csv' ) . '"' );
+		if ( ! headers_sent() ) {
+			nocache_headers();
+			header( 'Content-Type: text/csv; charset=utf-8' );
+			header( 'Content-Disposition: attachment; filename="' . sanitize_file_name( "redirects-{$host}-" . gmdate( 'Y-m-d' ) . '.csv' ) . '"' );
+		}
 		echo CsvPorter::export(); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- CSV for download, not HTML.
+		if ( is_callable( self::$terminator ) ) {
+			call_user_func( self::$terminator );
+			return;
+		}
 		exit;
 	}
 

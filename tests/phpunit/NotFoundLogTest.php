@@ -231,6 +231,7 @@ class NotFoundLogTest extends WP_UnitTestCase {
 
 	public function test_two_writes_for_one_new_address_make_one_row_with_two_hits() {
 		global $wpdb;
+		wp_schedule_event( time() + DAY_IN_SECONDS, 'daily', 'perfredir_prune' ); // Already scheduled, so the first row does not end with an options UPDATE.
 		NotFoundLog::record( '/two-bots', null );
 		$this->assertStringStartsWith( 'INSERT INTO', $wpdb->last_query );
 		$this->assertStringContainsString( 'ON DUPLICATE KEY UPDATE', $wpdb->last_query );

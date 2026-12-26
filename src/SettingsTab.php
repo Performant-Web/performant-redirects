@@ -92,10 +92,15 @@ final class SettingsTab {
 				continue;
 			}
 			$star = '*' === substr( $line, -1 );
-			$path = Normalizer::path( $star ? substr( $line, 0, -1 ) : $line );
-			if ( '' !== $path ) {
-				$out['paths'][] = $star ? $path . '*' : $path;
+			$head = $star ? substr( $line, 0, -1 ) : $line;
+			$path = Normalizer::path( $head );
+			if ( '' === $path ) {
+				continue;
 			}
+			// A prefix such as "/tmp/*" keeps its slash: the normal form drops it, and "/tmp*" would match "/tmpfoo" too.
+			$slash = $star && '/' !== $path && '/' === substr( $head, -1 ) ? '/' : '';
+
+			$out['paths'][] = $star ? $path . $slash . '*' : $path;
 		}
 		$out['extensions'] = array_values( array_unique( array_filter( $out['extensions'] ) ) );
 		$out['paths']      = array_values( array_unique( $out['paths'] ) );

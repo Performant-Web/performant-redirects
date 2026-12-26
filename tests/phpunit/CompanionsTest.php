@@ -37,9 +37,16 @@ class CompanionsTest extends WP_UnitTestCase {
 	}
 
 	private function page(): string {
+		$level = ob_get_level();
 		ob_start();
-		RulesScreen::render();
-		return (string) ob_get_clean();
+		try {
+			RulesScreen::render();
+			return (string) ob_get_contents();
+		} finally {
+			while ( ob_get_level() > $level ) {
+				ob_end_clean();
+			}
+		}
 	}
 
 	public function test_a_detected_symbol_is_named_and_the_line_shows() {
