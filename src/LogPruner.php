@@ -77,6 +77,26 @@ final class LogPruner {
 	}
 
 	/**
+	 * Delete one batch of the oldest rows past the retention now (WP-CLI `prune`).
+	 *
+	 * @return int Rows deleted.
+	 */
+	public static function prune_batch(): int {
+		$days   = max( 1, (int) NotFoundLog::settings()['retention'] );
+		$cutoff = gmdate( 'Y-m-d H:i:s', time() - $days * DAY_IN_SECONDS );
+		return self::delete_batch( 'last_seen < %s ORDER BY last_seen ASC, id ASC', array( $cutoff ) );
+	}
+
+	/**
+	 * Delete one batch of the oldest rows now (WP-CLI `log clear`).
+	 *
+	 * @return int Rows deleted.
+	 */
+	public static function clear_batch(): int {
+		return self::delete_batch( '1 = 1 ORDER BY id ASC', array() );
+	}
+
+	/**
 	 * Start clearing the whole log. The first step runs on the next cron tick.
 	 */
 	public static function start_clear(): void {
@@ -109,6 +129,23 @@ final class LogPruner {
 		$count           = (int) $wpdb->get_var( "SELECT COUNT(*) FROM {$table}" );
 		$wpdb->suppress_errors( $suppress );
 		return $count;
+	}
+
+	/**
+	 * Delete one batch and keep the stored row count right, outside the cron job.
+	 *
+	 * @param string   $where  A prepared-style WHERE and ORDER BY (our own text).
+	 * @param string[] $values Values for the placeholders in $where.
+	 * @return int Rows deleted.
+	 */
+	private static function delete_batch( string $where, array $values ): int {
+		global $wpdb;
+		list( , $table ) = Lifecycle::table_names();
+		$sql             = "DELETE FROM {$table} WHERE {$where} LIMIT " . self::BATCH;
+		$wpdb->query( array() === $values ? $sql : $wpdb->prepare( $sql, $values ) );
+		$deleted = (int) $wpdb->rows_affected;
+		update_option( 'perfredir_log_rows', self::remaining(), false );
+		return $deleted;
 	}
 
 	/**

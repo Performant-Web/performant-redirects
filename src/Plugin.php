@@ -37,6 +37,10 @@ final class Plugin {
 		ToolsTab::register();
 		SettingsTab::register();
 
+		if ( defined( 'WP_CLI' ) && WP_CLI ) {
+			\WP_CLI::add_command( 'performant-redirects', Cli::class );
+		}
+
 		/**
 		 * Fires once the plugin has booted.
 		 */

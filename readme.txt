@@ -23,9 +23,23 @@ If your site uses a page cache or CDN, a new rule may not apply until that cache
 
 Browsers remember a 301 for a long time: visitors who already followed it may still be sent on.
 
+== WP-CLI ==
+
+* `wp performant-redirects list [--format=<table|csv|json|count>] [--search=<text>]`
+* `wp performant-redirects add <source> [<target>] [--kind=<301|302|307|410>]`
+* `wp performant-redirects delete <id>... | --all [--yes]`
+* `wp performant-redirects import <file> [--dry-run] [--replace]`
+* `wp performant-redirects export [<file>]`
+* `wp performant-redirects log [--limit=<n>] [--format=<table|csv|json>]`
+* `wp performant-redirects log clear [--yes]`
+* `wp performant-redirects prune`
+
+A refused rule or a missing id exits with status 1.
+
 == Changelog ==
 
 = 0.1.0 =
+* WP-CLI: list, add, delete, import, export, log, log clear and prune.
 * In development.
 * Tools → Redirects: the Rules tab with the list, add and edit form, delete and flatten.
 * Tools → Redirects: the 404 log tab, sorted by hits, with Redirect this, Ignore, Delete, bulk delete, Log full and Clear log with progress.

@@ -6,3 +6,5 @@
  */
 
 define( 'WP_UNINSTALL_PLUGIN', 'performant-redirects/performant-redirects.php' );
+
+require_once __DIR__ . '/phpunit/WpCliStub.php';
