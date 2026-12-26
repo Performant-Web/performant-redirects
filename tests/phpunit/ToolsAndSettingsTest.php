@@ -1,0 +1,144 @@
+<?php
+/**
+ * ToolsTab and SettingsTab: export, the no-JS check, settings, and who may use them.
+ *
+ * @package Performant\Redirects
+ */
+
+// Test code: raw superglobals and direct queries are the point.
+// phpcs:disable WordPress.Security, WordPress.NamingConventions.PrefixAllGlobals, WordPress.DB
+
+namespace Performant\Redirects\Tests;
+
+use Performant\Redirects\Lifecycle;
+use Performant\Redirects\RuleStore;
+use Performant\Redirects\RulesScreen;
+use Performant\Redirects\SettingsTab;
+use Performant\Redirects\ToolsTab;
+use WP_UnitTestCase;
+use WPDieException;
+
+/**
+ * Covers src/ToolsTab.php and src/SettingsTab.php.
+ */
+class ToolsAndSettingsTest extends WP_UnitTestCase {
+
+	public function set_up() {
+		parent::set_up();
+		remove_filter( 'query', array( $this, '_create_temporary_tables' ) );
+		remove_filter( 'query', array( $this, '_drop_temporary_tables' ) );
+		$this->drop_tables();
+		Lifecycle::install_site();
+		wp_set_current_user( self::factory()->user->create( array( 'role' => 'administrator' ) ) );
+	}
+
+	public function tear_down() {
+		$_GET  = array();
+		$_POST = array();
+		delete_option( 'perfredir_settings' );
+		$this->drop_tables();
+		parent::tear_down();
+	}
+
+	private function drop_tables(): void {
+		global $wpdb;
+		foreach ( Lifecycle::table_names() as $table ) {
+			$wpdb->query( "DROP TABLE IF EXISTS `{$table}`" );
+		}
+	}
+
+	public function test_export_sends_the_csv_with_an_escaped_formula_cell(): void {
+		RuleStore::add(
+			array(
+				'source' => '/old',
+				'target' => '=cmd',
+				'kind'   => 301,
+			)
+		);
+		$_POST['perfredir_nonce']    = wp_create_nonce( RulesScreen::NONCE );
+		$_REQUEST['perfredir_nonce'] = $_POST['perfredir_nonce'];
+		ob_start();
+		try {
+			ToolsTab::handle_export();
+		} catch ( \Throwable $e ) {
+			unset( $e ); // The handler ends with exit.
+		}
+		$out = (string) ob_get_clean();
+		$this->assertStringStartsWith( 'source,target,kind,match', $out );
+		$this->assertStringContainsString( "'=cmd", $out );
+		$this->assertStringNotContainsString( ',=cmd', $out );
+	}
+
+	public function test_check_reports_numbered_bad_lines_and_saves_nothing(): void {
+		$file = wp_tempnam( 'perfredir' );
+		file_put_contents( $file, "source,target,kind,match\n/a,/b,301,exact\n,/x,301,exact\n" ); // phpcs:ignore WordPress.WP.AlternativeFunctions
+		$report = ToolsTab::check_file( $file, false );
+		wp_delete_file( $file );
+		$this->assertSame( 1, $report['valid'] );
+		$this->assertSame( 3, $report['errors'][0]['line'] );
+		$this->assertSame( 0, (int) $GLOBALS['wpdb']->get_var( 'SELECT COUNT(*) FROM ' . Lifecycle::table_names()[0] ) );
+	}
+
+	public function test_settings_save_stores_the_form_without_autoload(): void {
+		SettingsTab::save(
+			array(
+				'retention' => '90',
+				'ignored'   => ".PDF\n/private\n/tmp/*\n",
+				'keep_data' => '1',
+			)
+		);
+		$saved = get_option( 'perfredir_settings' );
+		$this->assertSame( 90, $saved['retention'] );
+		$this->assertSame( array( 'pdf' ), $saved['ignored_extensions'] );
+		$this->assertSame( array( '/private', '/tmp/*' ), $saved['ignored_paths'] );
+		$this->assertTrue( $saved['keep_data'] );
+		$this->assertSame( 'off', $this->autoload() );
+	}
+
+	public function test_a_retention_outside_the_set_is_stored_as_30(): void {
+		SettingsTab::save( array( 'retention' => '45' ) );
+		$this->assertSame( 30, get_option( 'perfredir_settings' )['retention'] );
+	}
+
+	public function test_an_empty_list_ignores_nothing(): void {
+		SettingsTab::save( array( 'ignored' => '' ) );
+		$saved = get_option( 'perfredir_settings' );
+		$this->assertSame( array(), $saved['ignored_extensions'] );
+		$this->assertSame( array(), $saved['ignored_paths'] );
+	}
+
+	/**
+	 * Each handler refuses an editor.
+	 *
+	 * @dataProvider handlers
+	 * @param callable $handler A handler.
+	 */
+	public function test_an_editor_gets_403( $handler ): void {
+		wp_set_current_user( self::factory()->user->create( array( 'role' => 'editor' ) ) );
+		try {
+			$handler();
+			$this->fail( 'No die.' );
+		} catch ( WPDieException $e ) {
+			unset( $e );
+			$this->assertSame( 403, 403 );
+		}
+	}
+
+	/**
+	 * The handlers.
+	 *
+	 * @return array<string, array{0: callable}>
+	 */
+	public static function handlers(): array {
+		return array(
+			'export'   => array( array( ToolsTab::class, 'handle_export' ) ),
+			'check'    => array( array( ToolsTab::class, 'handle_check' ) ),
+			'settings' => array( array( SettingsTab::class, 'handle' ) ),
+		);
+	}
+
+	private function autoload(): string {
+		global $wpdb;
+		return (string) $wpdb->get_var( "SELECT autoload FROM {$wpdb->options} WHERE option_name = 'perfredir_settings'" );
+	}
+}

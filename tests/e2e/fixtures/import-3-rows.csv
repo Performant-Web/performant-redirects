@@ -1,0 +1,4 @@
+source,target,kind,match
+/imp-a-e2e,/t1,301,exact
+/imp-b-e2e,/t2,302,exact
+,/nowhere,301,exact

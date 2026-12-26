@@ -209,12 +209,19 @@ final class RulesScreen {
 	public static function render(): void {
 		self::require_admin();
 		echo '<div class="wrap"><h1>' . esc_html__( 'Redirects', 'performant-redirects' ) . '</h1>';
-		$log = LogScreen::is_current();
-		echo '<nav class="nav-tab-wrapper"><a class="nav-tab' . ( $log ? '' : ' nav-tab-active' ) . '" href="' . esc_url( self::url( array( 'tab' => 'rules' ) ) ) . '">' . esc_html__( 'Rules', 'performant-redirects' ) . '</a>';
-		echo '<a class="nav-tab' . ( $log ? ' nav-tab-active' : '' ) . '" href="' . esc_url( self::url( array( 'tab' => 'log' ) ) ) . '">' . esc_html__( '404 log', 'performant-redirects' ) . '</a></nav>';
+		$tab = self::current_tab();
+		echo '<nav class="nav-tab-wrapper">';
+		foreach ( self::tabs() as $slug => $label ) {
+			echo '<a class="nav-tab' . ( $slug === $tab ? ' nav-tab-active' : '' ) . '" href="' . esc_url( self::url( array( 'tab' => $slug ) ) ) . '">' . esc_html( $label ) . '</a>';
+		}
+		echo '</nav>';
 		self::render_notices();
 		$errors = Lifecycle::table_errors();
-		if ( $log ) {
+		if ( 'tools' === $tab ) {
+			ToolsTab::render();
+		} elseif ( 'settings' === $tab ) {
+			SettingsTab::render();
+		} elseif ( 'log' === $tab ) {
 			LogScreen::render( $errors );
 		} elseif ( array() !== $errors ) {
 			self::render_missing_table( $errors );
@@ -223,6 +230,28 @@ final class RulesScreen {
 			self::render_list();
 		}
 		echo '</div>';
+	}
+
+	/**
+	 * The tabs, slug to label.
+	 *
+	 * @return array<string, string>
+	 */
+	private static function tabs(): array {
+		return array(
+			'rules'    => __( 'Rules', 'performant-redirects' ),
+			'log'      => __( '404 log', 'performant-redirects' ),
+			'tools'    => __( 'Tools', 'performant-redirects' ),
+			'settings' => __( 'Settings', 'performant-redirects' ),
+		);
+	}
+
+	/**
+	 * The tab asked for; Rules when it is not one of ours.
+	 */
+	public static function current_tab(): string {
+		$tab = isset( $_GET['tab'] ) ? sanitize_key( wp_unslash( $_GET['tab'] ) ) : 'rules'; // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Picks a tab.
+		return isset( self::tabs()[ $tab ] ) ? $tab : 'rules';
 	}
 
 	/**
