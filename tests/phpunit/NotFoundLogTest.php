@@ -124,7 +124,7 @@ class NotFoundLogTest extends WP_UnitTestCase {
 	public function test_ignored_requests_write_nothing() {
 		$this->visit( 'http://example.test/missing.jpg' );
 		$this->visit( 'http://example.test/robots.txt' );
-		$this->visit( 'http://example.test/apple-touch-icon-120.png' );
+		$this->visit( 'http://example.test/apple-touch-icon-precomposed' );
 		add_filter(
 			'perfredir_ignore_path',
 			static function ( $ignored, $path ) {
@@ -165,7 +165,7 @@ class NotFoundLogTest extends WP_UnitTestCase {
 		$this->assertSame( array(), $this->rows() );
 	}
 
-	public function test_old_post_slug_is_not_logged() {
+	public function test_old_post_slug_redirect_writes_no_row() {
 		$id = self::factory()->post->create( array( 'post_name' => 'first-name' ) );
 		wp_update_post(
 			array(
@@ -174,9 +174,28 @@ class NotFoundLogTest extends WP_UnitTestCase {
 			)
 		);
 		$this->go_to( 'http://example.test/first-name/' );
-		// WordPress's guess runs at priority 10 and exits; we run at 11 and so never see it.
+
+		// WordPress's guess ends in wp_redirect() and then exit. A filter that throws stops it at the same point, so the request never reaches our callback.
+		$location = null;
+		add_filter(
+			'wp_redirect',
+			static function ( $to ) use ( &$location ) {
+				$location = $to;
+				throw new \RuntimeException( 'redirected' );
+			},
+			1
+		);
+		try {
+			do_action( 'template_redirect' ); // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- Core's hook, run here so its callbacks run in the real order.
+		} catch ( \RuntimeException $stop ) {
+			$this->assertSame( 'redirected', $stop->getMessage() );
+		}
+		$this->assertSame( get_permalink( $id ), $location );
+		$this->assertSame( array(), $this->rows() );
+	}
+
+	public function test_log_callback_runs_after_wordpress_old_slug_guess() {
 		$this->assertSame( 11, has_action( 'template_redirect', array( NotFoundLog::class, 'handle' ) ) );
-		$this->assertGreaterThan( 10, has_action( 'template_redirect', array( NotFoundLog::class, 'handle' ) ) );
 		$this->assertSame( 10, has_action( 'template_redirect', 'wp_old_slug_redirect' ) );
 	}
 
@@ -195,8 +214,12 @@ class NotFoundLogTest extends WP_UnitTestCase {
 		global $wpdb;
 		list( , $table ) = Lifecycle::table_names();
 		$wpdb->query( "ALTER TABLE {$table} RENAME TO {$table}_gone" ); // phpcs:ignore WordPress.DB
-		$this->visit( 'http://example.test/missing' );
-		$wpdb->query( "ALTER TABLE {$table}_gone RENAME TO {$table}" ); // phpcs:ignore WordPress.DB
+		try {
+			$this->visit( 'http://example.test/missing' );
+		} finally {
+			// DDL commits outside the test transaction, so the table must come back even when an assertion fails.
+			$wpdb->query( "ALTER TABLE {$table}_gone RENAME TO {$table}" ); // phpcs:ignore WordPress.DB
+		}
 		$this->assertSame( array(), $this->rows() );
 	}
 
