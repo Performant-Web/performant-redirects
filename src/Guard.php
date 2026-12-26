@@ -327,19 +327,9 @@ final class Guard {
 	 * @return array<int, array<string, mixed>>
 	 */
 	public static function all_rules(): array {
-		$all  = array();
-		$page = 1;
-		do {
-			$list = RuleStore::list( $page, 1000 );
-			if ( is_wp_error( $list ) ) {
-				return array();
-			}
-			$all  = array_merge( $all, $list['rows'] );
-			$full = 1000 === count( $list['rows'] );
-			++$page;
-		} while ( $full );
+		$all = RuleStore::all();
 
-		return $all;
+		return is_wp_error( $all ) ? array() : $all;
 	}
 
 	/**

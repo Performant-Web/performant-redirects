@@ -1,0 +1,289 @@
+<?php
+/**
+ * Tools → Redirects, the Rules tab (SPEC §9 RulesScreen, CORE C3).
+ *
+ * @package Performant\Redirects
+ */
+
+namespace Performant\Redirects;
+
+use WP_Error;
+
+/**
+ * The menu, the page and the form handlers. Nothing here runs outside wp-admin.
+ */
+final class RulesScreen {
+
+	/**
+	 * The page slug.
+	 */
+	public const SLUG = 'performant-redirects';
+
+	/**
+	 * The nonce action for every change made on this screen.
+	 */
+	public const NONCE = 'perfredir_rules';
+
+	/**
+	 * Hook the menu and the handlers.
+	 */
+	public static function register(): void {
+		if ( ! is_admin() ) {
+			return;
+		}
+		add_action( 'admin_menu', array( self::class, 'menu' ) );
+		add_action( 'admin_post_perfredir_save_rule', array( self::class, 'handle_save' ) );
+	}
+
+	/**
+	 * Add Tools → Redirects.
+	 */
+	public static function menu(): void {
+		$hook = add_management_page( __( 'Redirects', 'performant-redirects' ), __( 'Redirects', 'performant-redirects' ), 'manage_options', self::SLUG, array( self::class, 'render' ) );
+		if ( $hook ) {
+			add_action( 'load-' . $hook, array( self::class, 'handle_list_action' ) );
+		}
+	}
+
+	/**
+	 * The screen's address.
+	 *
+	 * @param array<string, mixed> $args Query arguments to add.
+	 */
+	public static function url( array $args = array() ): string {
+		return add_query_arg( $args, admin_url( 'tools.php?page=' . self::SLUG ) );
+	}
+
+	/**
+	 * Stop anyone but an administrator.
+	 */
+	private static function require_admin(): void {
+		if ( ! current_user_can( 'manage_options' ) ) {
+			wp_die( esc_html__( 'You need to be an administrator to manage redirects.', 'performant-redirects' ), '', array( 'response' => 403 ) );
+		}
+	}
+
+	/**
+	 * The save form's handler (admin-post.php), then back to the screen.
+	 */
+	public static function handle_save(): void {
+		self::require_admin();
+		check_admin_referer( self::NONCE, 'perfredir_nonce' );
+		// phpcs:ignore WordPress.Security.NonceVerification.Missing -- Checked just above.
+		self::finish( self::save( wp_unslash( $_POST ) ) );
+	}
+
+	/**
+	 * The list's handler: a row button or the bulk action, on the screen's own load.
+	 */
+	public static function handle_list_action(): void {
+		if ( 'POST' !== ( isset( $_SERVER['REQUEST_METHOD'] ) ? sanitize_text_field( wp_unslash( $_SERVER['REQUEST_METHOD'] ) ) : '' ) ) {
+			return;
+		}
+		self::require_admin();
+		check_admin_referer( self::NONCE, 'perfredir_nonce' );
+		// phpcs:ignore WordPress.Security.NonceVerification.Missing -- Checked just above.
+		self::finish( self::list_action( wp_unslash( $_POST ) ) );
+	}
+
+	/**
+	 * Keep the notice for the next load and go back (post, redirect, get).
+	 *
+	 * @param array{type: string, message: string, link?: array{0: string, 1: string}}|null $notice What to say.
+	 */
+	private static function finish( ?array $notice ): void {
+		if ( $notice ) {
+			set_transient( 'perfredir_notice_' . get_current_user_id(), $notice, 120 );
+		}
+		wp_safe_redirect( self::url() );
+		exit;
+	}
+
+	/**
+	 * Save a rule from the form.
+	 *
+	 * @param array<string, mixed> $post The form fields.
+	 * @return array{type: string, message: string, link?: array{0: string, 1: string}}
+	 */
+	public static function save( array $post ): array {
+		$id    = isset( $post['id'] ) ? absint( $post['id'] ) : 0;
+		$input = array(
+			'source' => isset( $post['source'] ) ? (string) $post['source'] : '',
+			'target' => isset( $post['target'] ) ? (string) $post['target'] : '',
+			'kind'   => isset( $post['kind'] ) ? (int) $post['kind'] : 301,
+		);
+		$valid = RuleStore::validate( $input );
+		if ( is_wp_error( $valid ) ) {
+			return self::error( $valid );
+		}
+		$check = Guard::check( $input, $id ? $id : null );
+		if ( in_array( $check['status'], array( 'protected', 'loop', 'too_long' ), true ) ) {
+			return array(
+				'type'    => 'error',
+				'message' => $check['message'],
+			);
+		}
+		$done = $id ? RuleStore::update( $id, $input ) : RuleStore::add( $input );
+		if ( is_wp_error( $done ) ) {
+			return self::error( $done );
+		}
+		$warning = Guard::live_page_warning( $input['source'] );
+		if ( $warning ) {
+			return array(
+				'type'    => 'warning',
+				'message' => __( 'Saved.', 'performant-redirects' ) . ' ' . $warning,
+			);
+		}
+
+		return array(
+			'type'    => 'success',
+			'message' => __( 'Saved.', 'performant-redirects' ),
+		);
+	}
+
+	/**
+	 * Delete, bulk delete or flatten, from the list's form.
+	 *
+	 * @param array<string, mixed> $post The form fields.
+	 * @return array{type: string, message: string}|null
+	 */
+	public static function list_action( array $post ): ?array {
+		$do = isset( $post['perfredir_do'] ) ? explode( ':', (string) $post['perfredir_do'] ) : array();
+		if ( 2 === count( $do ) && 'delete' === $do[0] ) {
+			$ids = array( absint( $do[1] ) );
+		} elseif ( 2 === count( $do ) && 'flatten' === $do[0] ) {
+			$done = Guard::flatten( absint( $do[1] ) );
+			return is_wp_error( $done ) ? self::error( $done ) : array(
+				'type'    => 'success',
+				'message' => __( 'Saved.', 'performant-redirects' ),
+			);
+		} elseif ( ( isset( $post['action'] ) && 'delete' === $post['action'] ) || ( isset( $post['action2'] ) && 'delete' === $post['action2'] ) ) {
+			$ids = isset( $post['ids'] ) ? array_map( 'absint', (array) $post['ids'] ) : array();
+		} else {
+			return null;
+		}
+		$removed = 0;
+		foreach ( array_filter( $ids ) as $id ) {
+			if ( true === RuleStore::delete( $id ) ) {
+				++$removed;
+			}
+		}
+
+		return array(
+			'type'    => 'success',
+			/* translators: %s: the number of redirects deleted. */
+			'message' => sprintf( _n( '%s redirect deleted.', '%s redirects deleted.', $removed, 'performant-redirects' ), number_format_i18n( $removed ) ),
+		);
+	}
+
+	/**
+	 * A WP_Error as a notice. The cap error gets the link to the export.
+	 *
+	 * @param WP_Error $error The error.
+	 * @return array{type: string, message: string, link?: array{0: string, 1: string}}
+	 */
+	private static function error( WP_Error $error ): array {
+		if ( 'perfredir_rule_cap' === $error->get_error_code() ) {
+			$cap = RuleStore::$cap_override ?? RuleStore::MAX_RULES;
+			return array(
+				'type'    => 'error',
+				/* translators: %s: the most redirects the plugin keeps. */
+				'message' => sprintf( __( 'You have %s redirects, the most this plugin keeps. Delete some, or export them first.', 'performant-redirects' ), number_format_i18n( $cap ) ),
+				'link'    => array( add_query_arg( '_wpnonce', wp_create_nonce( 'wp_rest' ), rest_url( RestApi::NAMESPACE . '/export' ) ), __( 'Export your redirects', 'performant-redirects' ) ),
+			);
+		}
+
+		return array(
+			'type'    => 'error',
+			'message' => $error->get_error_message(),
+		);
+	}
+
+	/**
+	 * The page.
+	 */
+	public static function render(): void {
+		self::require_admin();
+		echo '<div class="wrap"><h1>' . esc_html__( 'Redirects', 'performant-redirects' ) . '</h1>';
+		echo '<nav class="nav-tab-wrapper"><a class="nav-tab nav-tab-active" href="' . esc_url( self::url( array( 'tab' => 'rules' ) ) ) . '">' . esc_html__( 'Rules', 'performant-redirects' ) . '</a></nav>';
+		self::render_notices();
+		$errors = Lifecycle::table_errors();
+		if ( array() !== $errors ) {
+			self::render_missing_table( $errors );
+		} else {
+			self::render_form();
+			self::render_list();
+		}
+		echo '</div>';
+	}
+
+	/**
+	 * The kill-switch line and the saved notice.
+	 */
+	private static function render_notices(): void {
+		if ( defined( 'PERFORMANT_REDIRECTS_DISABLE' ) && PERFORMANT_REDIRECTS_DISABLE ) {
+			echo '<div class="notice notice-warning inline"><p>' . wp_kses( __( 'All rules are switched off by <code>wp-config.php</code>.', 'performant-redirects' ), array( 'code' => array() ) ) . '</p></div>';
+		}
+		$key    = 'perfredir_notice_' . get_current_user_id();
+		$notice = get_transient( $key );
+		if ( is_array( $notice ) && isset( $notice['type'], $notice['message'] ) ) {
+			delete_transient( $key );
+			$link = isset( $notice['link'] ) ? ' <a href="' . esc_url( $notice['link'][0] ) . '">' . esc_html( $notice['link'][1] ) . '</a>' : '';
+			echo '<div class="notice notice-' . esc_attr( $notice['type'] ) . ' inline"><p>' . esc_html( $notice['message'] ) . $link . '</p></div>'; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- $link is escaped above.
+		}
+	}
+
+	/**
+	 * The error box for a missing table.
+	 *
+	 * @param string[] $tables The missing tables.
+	 */
+	private static function render_missing_table( array $tables ): void {
+		echo '<div class="notice notice-error inline"><p>' . esc_html(
+			/* translators: %s: table names. */
+			sprintf( __( 'The redirects table is missing (%s), so no rules can be saved or applied. Deactivate and activate the plugin to create it again; if that does not help, check that the database user may create tables.', 'performant-redirects' ), implode( ', ', $tables ) )
+		) . ' <a href="https://performantweb.com/guides/performant-redirects/">' . esc_html__( 'Learn more', 'performant-redirects' ) . '</a></p></div>';
+	}
+
+	/**
+	 * The add and edit form.
+	 */
+	private static function render_form(): void {
+		$edit_id = isset( $_GET['edit'] ) ? absint( $_GET['edit'] ) : 0; // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Pre-fills a form.
+		$rule    = $edit_id ? RuleStore::get( $edit_id ) : null;
+		$rule    = is_array( $rule ) ? $rule : array(
+			'id'     => 0,
+			'source' => '',
+			'target' => '',
+			'kind'   => 301,
+		);
+		echo '<form id="perfredir-form" method="post" action="' . esc_url( admin_url( 'admin-post.php' ) ) . '"><input type="hidden" name="action" value="perfredir_save_rule" />';
+		echo '<input type="hidden" name="id" value="' . esc_attr( (string) $rule['id'] ) . '" />';
+		wp_nonce_field( self::NONCE, 'perfredir_nonce' );
+		echo '<h2>' . esc_html( $rule['id'] ? __( 'Edit redirect', 'performant-redirects' ) : __( 'Add a redirect', 'performant-redirects' ) ) . '</h2><table class="form-table" role="presentation">';
+		echo '<tr><th><label for="perfredir-source">' . esc_html__( 'Source', 'performant-redirects' ) . '</label></th><td><input id="perfredir-source" name="source" type="text" class="regular-text code" required value="' . esc_attr( $rule['source'] ) . '" placeholder="/old-page" /></td></tr>';
+		echo '<tr><th><label for="perfredir-target">' . esc_html__( 'Target', 'performant-redirects' ) . '</label></th><td><input id="perfredir-target" name="target" type="text" class="regular-text code" value="' . esc_attr( $rule['target'] ) . '" placeholder="/new-page" /><p class="description">' . esc_html__( 'Ignored for 410 Gone.', 'performant-redirects' ) . '</p></td></tr>';
+		echo '<tr><th>' . esc_html__( 'Kind', 'performant-redirects' ) . '</th><td>';
+		foreach ( RuleStore::KINDS as $kind ) {
+			$label = 410 === $kind ? __( '410 Gone', 'performant-redirects' ) : (string) $kind;
+			echo '<label><input type="radio" name="kind" value="' . esc_attr( (string) $kind ) . '"' . checked( (int) $rule['kind'], $kind, false ) . ' /> ' . esc_html( $label ) . '</label> ';
+		}
+		echo '</td></tr></table>';
+		submit_button( $rule['id'] ? __( 'Save redirect', 'performant-redirects' ) : __( 'Add redirect', 'performant-redirects' ) );
+		echo '<p class="description">' . esc_html__( 'If your site uses a page cache or CDN, a new rule may not apply until that cache is cleared.', 'performant-redirects' ) . '</p></form>';
+	}
+
+	/**
+	 * The list, its search box and its bulk action.
+	 */
+	private static function render_list(): void {
+		$table = new RulesTable( Guard::chains(), self::url() );
+		$table->prepare_items();
+		echo '<form method="get"><input type="hidden" name="page" value="' . esc_attr( self::SLUG ) . '" />';
+		$table->search_box( __( 'Search redirects', 'performant-redirects' ), 'perfredir-search' );
+		echo '</form><form method="post" action="' . esc_url( self::url() ) . '">';
+		wp_nonce_field( self::NONCE, 'perfredir_nonce' );
+		$table->display();
+		echo '</form><p class="description">' . esc_html__( 'Browsers remember a 301 for a long time: visitors who already followed it may still be sent on.', 'performant-redirects' ) . '</p>';
+	}
+}
