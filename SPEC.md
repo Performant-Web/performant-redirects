@@ -252,7 +252,7 @@ v0.1 takes A. A source that belongs to a live page is shown a warning on save: "
 | Front-end page that loads normally (active vs inactive) | +0 queries, 0 bytes of our output, 0 bytes autoloaded; only two hook registrations | QUALITY.md §5 PR gate |
 | A request answered 404, no rule matches | ≤ 3 added queries: 1 rule lookup, 1 log upsert, and 1 row-count read when the cap is near (skipped at under 90% of the cap); no remote call | a test counting queries on a 404 |
 | A request that a rule redirects | 1 added query (the lookup), no write | a test counting queries |
-| 404 request, log full | the same as a 404 with no log write: 1 added query | a test with 2,000 rows |
+| 404 request, log full | no new row; existing rows still count up; ≤ 3 added queries, the same as an unmatched 404 (F5) | a test with 2,000 rows |
 | Rule lookup time on the large fixture (10,000 rules, 2,000 log rows) | recorded; judged nightly (row 109): the target is under 5 ms for the lookup | nightly large-fixture run |
 | Our admin screens | ≤ 12 queries per screen on the large fixture; the log and rule lists paginate at 50 | QUALITY.md §5 |
 | Background work | prune and clear in batches of ≤ 500 rows, ≤ 20 seconds each (STANDARDS §4.4); import batches of 500 | job test |
@@ -278,7 +278,7 @@ v0.1 takes A. A source that belongs to a live page is shown a warning on save: "
 | F3 | integration | a chain redirects once, to the next address |
 | P7, F4 | integration + schema test | one upsert; query string dropped; referrer host only; no IP, cookie or user-agent column; nothing in `$_COOKIE` is read |
 | F4 | integration | ignored extensions, POST, redirected addresses and WordPress's own guesses are not logged |
-| P4, F5 | integration | full log at 2,000: no new row, counts rise, query count unchanged; prune in batches of 500 and resumes; clear in batches |
+| P4, F5 | integration | full log at 2,000: no new row, counts rise, at most 3 added queries (§10); prune in batches of 500 and resumes; clear in batches |
 | F6 | unit + integration | export header and formula escaping; check report with line numbers; round trip; 2 MB refusal; 5,000 rows in batches |
 | P3, F7 | integration | constant switches off rules and log; the screen still deletes; deactivation redirects nothing |
 | F8 | WP-CLI integration | each command, exit codes, `--dry-run` |
