@@ -307,6 +307,13 @@ final class RulesScreen {
 		$fill = Companions::prefill();
 		$from = isset( $_GET['from_log'] ) ? absint( $_GET['from_log'] ) : 0;
 		// phpcs:enable
+		if ( $from && NotFoundLog::row_is_cut( $from ) ) {
+			$from = 0;
+			$fill = array(
+				'source' => '',
+				'target' => $fill['target'],
+			);
+		}
 		$rule = is_array( $rule ) ? $rule : array(
 			'id'     => 0,
 			'source' => $fill['source'],

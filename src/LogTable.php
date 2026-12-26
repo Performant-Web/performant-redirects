@@ -144,13 +144,20 @@ final class LogTable extends WP_List_Table {
 				'from_log'   => $id,
 			)
 		) . '#perfredir-form';
+		$cut  = NotFoundLog::is_cut( (string) $item['address'] );
 		$acts = array(
 			'redirect' => '<a href="' . esc_url( $add ) . '">' . esc_html__( 'Redirect this', 'performant-redirects' ) . '</a>',
 			'ignore'   => $this->button( 'ignore:' . $id, __( 'Ignore', 'performant-redirects' ), '' ),
 			'delete'   => $this->button( 'delete:' . $id, __( 'Delete', 'performant-redirects' ), 'button-link-delete' ),
 		);
 
-		return '<strong><code>' . esc_html( $item['address'] ) . '</code></strong>' . $this->row_actions( $acts );
+		if ( $cut ) {
+			// A rule made from the cut text would never match the real address.
+			unset( $acts['redirect'] );
+		}
+		$note = $cut ? ' <em>' . esc_html( sprintf( /* translators: %d: number of characters. */ __( '(address cut at %d characters)', 'performant-redirects' ), NotFoundLog::ADDRESS_LENGTH ) ) . '</em>' : '';
+
+		return '<strong><code>' . esc_html( $item['address'] ) . '</code></strong>' . $note . $this->row_actions( $acts );
 	}
 
 	/**

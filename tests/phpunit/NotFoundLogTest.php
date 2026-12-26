@@ -228,4 +228,18 @@ class NotFoundLogTest extends WP_UnitTestCase {
 		$this->visit( 'http://example.test/missing' );
 		$this->assertNotFalse( wp_next_scheduled( 'perfredir_prune' ) );
 	}
+
+	public function test_two_writes_for_one_new_address_make_one_row_with_two_hits() {
+		global $wpdb;
+		NotFoundLog::record( '/two-bots', null );
+		$this->assertStringStartsWith( 'INSERT INTO', $wpdb->last_query );
+		$this->assertStringContainsString( 'ON DUPLICATE KEY UPDATE', $wpdb->last_query );
+		NotFoundLog::record( '/two-bots', null );
+		$this->assertStringStartsWith( 'INSERT INTO', $wpdb->last_query );
+		$this->assertStringContainsString( 'ON DUPLICATE KEY UPDATE', $wpdb->last_query );
+
+		$rows = $this->rows();
+		$this->assertCount( 1, $rows );
+		$this->assertSame( '2', $rows[0]['hits'] );
+	}
 }

@@ -204,4 +204,54 @@ class RequestHandlerTest extends WP_UnitTestCase {
 		$this->visit( '/old-page' );
 		$this->assertSame( array(), $this->sent );
 	}
+
+	public function test_odd_characters_redirect_from_their_request_forms() {
+		$cases = array(
+			'/a b' => '/a%20b',
+			'/a+b' => '/a+b',
+			'/a&b' => '/a%26b',
+			'/a.'  => '/a.',
+		);
+		foreach ( $cases as $source => $request ) {
+			$this->sent = array();
+			$this->rule( $source, '/landed' );
+			$this->visit( $request );
+			$this->assertSame( array( array( 301, 'http://example.test/landed' ) ), $this->sent, $source );
+		}
+	}
+
+	public function test_a_plus_source_does_not_match_a_space() {
+		$this->rule( '/a+b', '/landed' );
+		$this->visit( '/a%20b' );
+		$this->assertSame( array(), $this->sent );
+	}
+
+	public function test_target_query_is_kept_and_the_request_query_is_not_added() {
+		$this->rule( '/old', '/new?ref=x' );
+		$this->visit( '/old?utm=y' );
+		$this->assertSame( array( array( 301, 'http://example.test/new?ref=x' ) ), $this->sent );
+	}
+
+	public function test_a_rule_whose_source_became_a_page_answers_the_page() {
+		$this->rule( '/later', '/elsewhere' );
+		self::factory()->post->create(
+			array(
+				'post_type'   => 'page',
+				'post_status' => 'publish',
+				'post_name'   => 'later',
+			)
+		);
+		$this->visit( '/later' );
+		$this->assertFalse( is_404() );
+		$this->assertSame( array(), $this->sent );
+	}
+
+	public function test_a_language_prefix_is_part_of_the_source() {
+		$this->rule( '/fr/old', '/fr/new' );
+		$this->visit( '/fr/old' );
+		$this->assertSame( array( array( 301, 'http://example.test/fr/new' ) ), $this->sent );
+		$this->sent = array();
+		$this->visit( '/old' );
+		$this->assertSame( array(), $this->sent );
+	}
 }

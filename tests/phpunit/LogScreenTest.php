@@ -225,4 +225,29 @@ class LogScreenTest extends WP_UnitTestCase {
 		$this->page();
 		$this->assertLessThanOrEqual( 12, $wpdb->num_queries - $before );
 	}
+
+	public function test_a_cut_address_has_no_redirect_link_and_says_so() {
+		$cut = '/' . str_repeat( 'c', 253 );
+		$this->seed( 1, $cut );
+		$this->seed( 1, '/' . str_repeat( 'd', 252 ) ); // 254 characters with the counter: not cut.
+		$page = $this->page();
+		$this->assertStringContainsString( 'address cut at 255 characters', $page );
+		$this->assertSame( 1, substr_count( $page, 'address cut at 255 characters' ) );
+		$this->assertSame( 1, substr_count( $page, 'Redirect this' ) );
+		$this->assertStringContainsString( 'Ignore', $page );
+		$this->assertStringContainsString( 'Delete', $page );
+	}
+
+	public function test_add_source_from_a_cut_row_opens_an_empty_form() {
+		$cut = '/' . str_repeat( 'c', 253 );
+		$this->seed( 1, $cut );
+		$_GET = array(
+			'add_source' => $cut,
+			'from_log'   => (string) $this->row_id( $cut . '1' ),
+		);
+		$form = $this->page();
+		$this->assertStringContainsString( 'id="perfredir-source"', $form );
+		$this->assertStringNotContainsString( 'cccccccc', $form );
+		$this->assertStringNotContainsString( 'name="from_log"', $form );
+	}
 }
