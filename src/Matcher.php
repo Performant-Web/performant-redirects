@@ -15,6 +15,9 @@ final class Matcher {
 	// SPEC §9: at most 12 keys per request, so the lookup stays one small IN (...) query.
 	const MAX_KEYS = 12;
 
+	// Exact key + these folder keys + the root key = MAX_KEYS at most.
+	const MAX_FOLDER_KEYS = 10;
+
 	/**
 	 * The lookup key of a rule or a request: a hash of its kind and its path (fits lookup_key char(40)).
 	 *
@@ -29,20 +32,24 @@ final class Matcher {
 	/**
 	 * The keys to look up for a normalised request path, most specific first.
 	 *
-	 * The exact key, then a wildcard key for the path itself and for each parent folder down to "/".
-	 * A deep path keeps only the first MAX_KEYS, so its shallowest folders are not looked up.
+	 * The exact key, then a wildcard key for the path itself and its deepest parent folders, then
+	 * always the wildcard key of "/". A deep path loses the wildcards of its shallow non-root folders
+	 * (beyond MAX_FOLDER_KEYS levels), never the root one, so a "/*" rule still applies (SPEC §7, F2).
 	 *
 	 * @param string $path A normalised request path, such as "/blog/2020/a-post".
 	 * @return string[]
 	 */
 	public static function keys( $path ) {
-		$path = (string) $path;
-		$keys = array( self::key( 'exact', $path ) );
-		foreach ( self::folder_prefixes( $path ) as $prefix ) {
+		$path     = (string) $path;
+		$prefixes = self::folder_prefixes( $path );
+		$folders  = array_slice( $prefixes, 0, -1, false );
+		$keys     = array( self::key( 'exact', $path ) );
+		foreach ( array_slice( $folders, 0, self::MAX_FOLDER_KEYS ) as $prefix ) {
 			$keys[] = self::key( 'wildcard', $prefix );
 		}
+		$keys[] = self::key( 'wildcard', '/' );
 
-		return array_slice( $keys, 0, self::MAX_KEYS );
+		return $keys;
 	}
 
 	/**
