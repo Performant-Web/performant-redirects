@@ -69,13 +69,8 @@ final class Guard {
 	 */
 	public static function is_protected( string $path ): bool {
 		$path = Normalizer::path( $path );
-		foreach ( self::protected_roots() as $root ) {
-			if ( $path === $root || ( '/' !== $root && 0 === strpos( $path, $root . '/' ) ) ) {
-				return self::filtered( true, $path );
-			}
-		}
 
-		return self::filtered( false, $path );
+		return self::filtered( self::is_built_in_protected( $path ), $path );
 	}
 
 	/**
@@ -166,6 +161,8 @@ final class Guard {
 		$seen  = array( $start['id'] );
 		$rule  = $start;
 		$end   = null;
+		// A chain is two redirects in a row. An off-site target counts; a 410 is an answer, not a redirect.
+		$redirected_again = false;
 		for ( $step = 1; $step <= self::MAX_STEPS; $step++ ) {
 			$path = self::target_path( $rule );
 			if ( null === $path ) {
@@ -184,8 +181,9 @@ final class Guard {
 					'end'    => null,
 				);
 			}
-			$seen[] = $rule['id'];
-			$end    = 410 === $rule['kind'] ? null : $rule['target'];
+			$seen[]           = $rule['id'];
+			$end              = 410 === $rule['kind'] ? null : $rule['target'];
+			$redirected_again = $redirected_again || null !== $end;
 			if ( self::MAX_STEPS === $step ) {
 				return array(
 					'status' => 'too_long',
@@ -196,7 +194,7 @@ final class Guard {
 		}
 
 		return array(
-			'status' => count( $chain ) > 2 ? 'chain' : 'ok',
+			'status' => $redirected_again ? 'chain' : 'ok',
 			'chain'  => $chain,
 			'end'    => $end,
 		);
@@ -254,31 +252,84 @@ final class Guard {
 			return self::is_protected( $path );
 		}
 		$prefix = Matcher::wildcard_prefix( $path );
-		foreach ( self::protected_roots() as $root ) {
-			if ( '/' === $prefix || $root === $prefix || 0 === strpos( $root, $prefix . '/' ) ) {
+		if ( '/' === $prefix || self::covers_a_subtree_root( $prefix ) ) {
+			return true;
+		}
+		// A wildcard is refused on save only when its folder covers a WordPress root. The front page is not
+		// a folder here: "/welcome/*" is allowed because RequestHandler refuses "/welcome" at run time.
+		// A path a filter adds under a wildcard (e.g. "/shop/cart" under "/shop/*") is protected at run time
+		// by RequestHandler, not refused here: the filter only sees the folder.
+		return self::filtered( self::in_subtree( $prefix ), $prefix );
+	}
+
+	/**
+	 * Whether a wildcard's folder is, or contains, one of the WordPress subtree roots.
+	 *
+	 * @param string $prefix The folder a wildcard covers, e.g. "/wp".
+	 * @return bool
+	 */
+	private static function covers_a_subtree_root( string $prefix ): bool {
+		foreach ( self::subtree_roots() as $root ) {
+			if ( $root === $prefix || 0 === strpos( $root, $prefix . '/' ) ) {
 				return true;
 			}
 		}
 
-		return self::is_protected( $prefix );
+		return false;
 	}
 
 	/**
-	 * The paths WordPress needs, each standing for itself and, except the front page, everything under it.
+	 * Whether WordPress needs the path itself, or it sits under a WordPress subtree root (SPEC §6 rule 2).
+	 *
+	 * @param string $path A normalised path.
+	 * @return bool
+	 */
+	private static function is_built_in_protected( string $path ): bool {
+		return in_array( $path, self::exact_paths(), true ) || self::in_subtree( $path );
+	}
+
+	/**
+	 * Whether a path is a WordPress subtree root or sits under one.
+	 *
+	 * @param string $path A normalised path.
+	 * @return bool
+	 */
+	private static function in_subtree( string $path ): bool {
+		foreach ( self::subtree_roots() as $root ) {
+			if ( $path === $root || 0 === strpos( $path, $root . '/' ) ) {
+				return true;
+			}
+		}
+
+		return false;
+	}
+
+	/**
+	 * The paths WordPress needs by themselves: the home address and the static front page's own path.
+	 * The front page is exact, not its subtree: a child page of it can still be redirected.
 	 *
 	 * @return string[]
 	 */
-	private static function protected_roots(): array {
-		$roots = array( '/', '/wp-admin', '/wp-login.php', '/wp-cron.php', '/xmlrpc.php', '/' . trim( rest_get_url_prefix(), '/' ) );
+	private static function exact_paths(): array {
+		$paths = array( '/' );
 		if ( 'page' === get_option( 'show_on_front' ) && (int) get_option( 'page_on_front' ) > 0 ) {
 			// Not get_permalink(): WordPress answers the home address for the front page.
 			$uri = get_page_uri( (int) get_option( 'page_on_front' ) );
 			if ( $uri ) {
-				$roots[] = Normalizer::path( '/' . $uri );
+				$paths[] = Normalizer::path( '/' . $uri );
 			}
 		}
 
-		return $roots;
+		return $paths;
+	}
+
+	/**
+	 * The WordPress paths that stand for themselves and everything under them.
+	 *
+	 * @return string[]
+	 */
+	private static function subtree_roots(): array {
+		return array( '/wp-admin', '/wp-login.php', '/wp-cron.php', '/xmlrpc.php', '/' . trim( rest_get_url_prefix(), '/' ) );
 	}
 
 	/**
