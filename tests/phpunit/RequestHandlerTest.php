@@ -103,6 +103,43 @@ class RequestHandlerTest extends WP_UnitTestCase {
 		$this->assertContains( 410, $this->codes );
 	}
 
+	/**
+	 * A theme's 404 template calls status_header( 404 ) after template_redirect; the 410 must survive it.
+	 */
+	public function test_410_survives_a_theme_resetting_the_status_to_404() {
+		$this->rule( '/gone', '', 410 );
+		$this->visit( '/gone' );
+		$final = $this->theme_status_header( 404 );
+		$this->assertSame( 'HTTP/1.1 410 Gone', $final );
+	}
+
+	/**
+	 * Without a 410 rule the filter is never added, so a plain 404 keeps its own text.
+	 */
+	public function test_plain_404_is_left_alone_when_no_410_rule_applies() {
+		$this->visit( '/no-rule-here' );
+		$final = $this->theme_status_header( 404 );
+		$this->assertSame( 'HTTP/1.1 404 Not Found', $final );
+	}
+
+	/**
+	 * Calls status_header() as a theme would and returns the header after every filter has run.
+	 *
+	 * @param int $code The status a theme sends.
+	 * @return string The final header line.
+	 */
+	private function theme_status_header( int $code ): string {
+		$final   = '';
+		$capture = function ( $header ) use ( &$final ) {
+			$final = (string) $header;
+			return $header;
+		};
+		add_filter( 'status_header', $capture, 100, 2 );
+		status_header( $code );
+		remove_filter( 'status_header', $capture, 100 );
+		return $final;
+	}
+
 	public function test_case_and_trailing_slash_match() {
 		$this->rule( '/Old-Page', '/new-page' );
 		$this->visit( '/old-page/' );
