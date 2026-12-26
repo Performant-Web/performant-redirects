@@ -23,6 +23,9 @@ If your site uses a page cache or CDN, a new rule may not apply until that cache
 
 Browsers remember a 301 for a long time: visitors who already followed it may still be sent on.
 
+= How can another plugin link to a pre-filled add form? =
+Link to `tools.php?page=performant-redirects&add_source=/old&add_target=/new` on the site's admin. An administrator sees the Rules tab with the Add form filled in. Nothing is saved until they press Add redirect.
+
 == WP-CLI ==
 
 * `wp performant-redirects list [--format=<table|csv|json|count>] [--search=<text>]`
