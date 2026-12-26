@@ -30,6 +30,7 @@ final class Plugin {
 
 		Lifecycle::register();
 		RequestHandler::register();
+		LogPruner::register();
 
 		/**
 		 * Fires once the plugin has booted.
