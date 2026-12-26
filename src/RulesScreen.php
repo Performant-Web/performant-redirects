@@ -90,12 +90,13 @@ final class RulesScreen {
 	 * Keep the notice for the next load and go back (post, redirect, get).
 	 *
 	 * @param array{type: string, message: string, link?: array{0: string, 1: string}}|null $notice What to say.
+	 * @param array<string, mixed>                                                          $args   Query arguments of the screen to return to.
 	 */
-	private static function finish( ?array $notice ): void {
+	public static function finish( ?array $notice, array $args = array() ): void {
 		if ( $notice ) {
 			set_transient( 'perfredir_notice_' . get_current_user_id(), $notice, 120 );
 		}
-		wp_safe_redirect( self::url() );
+		wp_safe_redirect( self::url( $args ) );
 		exit;
 	}
 
@@ -126,6 +127,9 @@ final class RulesScreen {
 		$done = $id ? RuleStore::update( $id, $input ) : RuleStore::add( $input );
 		if ( is_wp_error( $done ) ) {
 			return self::error( $done );
+		}
+		if ( isset( $post['from_log'] ) && absint( $post['from_log'] ) ) {
+			RestApiLog::remove( absint( $post['from_log'] ) ); // The address has a rule now; an error here means the row was gone already.
 		}
 		$warning = Guard::live_page_warning( $input['source'] );
 		if ( $warning ) {
@@ -205,10 +209,14 @@ final class RulesScreen {
 	public static function render(): void {
 		self::require_admin();
 		echo '<div class="wrap"><h1>' . esc_html__( 'Redirects', 'performant-redirects' ) . '</h1>';
-		echo '<nav class="nav-tab-wrapper"><a class="nav-tab nav-tab-active" href="' . esc_url( self::url( array( 'tab' => 'rules' ) ) ) . '">' . esc_html__( 'Rules', 'performant-redirects' ) . '</a></nav>';
+		$log = LogScreen::is_current();
+		echo '<nav class="nav-tab-wrapper"><a class="nav-tab' . ( $log ? '' : ' nav-tab-active' ) . '" href="' . esc_url( self::url( array( 'tab' => 'rules' ) ) ) . '">' . esc_html__( 'Rules', 'performant-redirects' ) . '</a>';
+		echo '<a class="nav-tab' . ( $log ? ' nav-tab-active' : '' ) . '" href="' . esc_url( self::url( array( 'tab' => 'log' ) ) ) . '">' . esc_html__( '404 log', 'performant-redirects' ) . '</a></nav>';
 		self::render_notices();
 		$errors = Lifecycle::table_errors();
-		if ( array() !== $errors ) {
+		if ( $log ) {
+			LogScreen::render( $errors );
+		} elseif ( array() !== $errors ) {
 			self::render_missing_table( $errors );
 		} else {
 			self::render_form();
@@ -251,15 +259,22 @@ final class RulesScreen {
 	private static function render_form(): void {
 		$edit_id = isset( $_GET['edit'] ) ? absint( $_GET['edit'] ) : 0; // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Pre-fills a form.
 		$rule    = $edit_id ? RuleStore::get( $edit_id ) : null;
-		$rule    = is_array( $rule ) ? $rule : array(
+		// phpcs:disable WordPress.Security.NonceVerification.Recommended -- Pre-fills a form.
+		$source = isset( $_GET['add_source'] ) ? sanitize_text_field( wp_unslash( $_GET['add_source'] ) ) : '';
+		$from   = isset( $_GET['from_log'] ) ? absint( $_GET['from_log'] ) : 0;
+		// phpcs:enable
+		$rule = is_array( $rule ) ? $rule : array(
 			'id'     => 0,
-			'source' => '',
+			'source' => $source,
 			'target' => '',
 			'kind'   => 301,
 		);
 		echo '<form id="perfredir-form" method="post" action="' . esc_url( admin_url( 'admin-post.php' ) ) . '"><input type="hidden" name="action" value="perfredir_save_rule" />';
 		echo '<input type="hidden" name="id" value="' . esc_attr( (string) $rule['id'] ) . '" />';
 		wp_nonce_field( self::NONCE, 'perfredir_nonce' );
+		if ( $from && ! $rule['id'] ) {
+			echo '<input type="hidden" name="from_log" value="' . esc_attr( (string) $from ) . '" />';
+		}
 		echo '<h2>' . esc_html( $rule['id'] ? __( 'Edit redirect', 'performant-redirects' ) : __( 'Add a redirect', 'performant-redirects' ) ) . '</h2><table class="form-table" role="presentation">';
 		echo '<tr><th><label for="perfredir-source">' . esc_html__( 'Source', 'performant-redirects' ) . '</label></th><td><input id="perfredir-source" name="source" type="text" class="regular-text code" required value="' . esc_attr( $rule['source'] ) . '" placeholder="/old-page" /></td></tr>';
 		echo '<tr><th><label for="perfredir-target">' . esc_html__( 'Target', 'performant-redirects' ) . '</label></th><td><input id="perfredir-target" name="target" type="text" class="regular-text code" value="' . esc_attr( $rule['target'] ) . '" placeholder="/new-page" /><p class="description">' . esc_html__( 'Ignored for 410 Gone.', 'performant-redirects' ) . '</p></td></tr>';

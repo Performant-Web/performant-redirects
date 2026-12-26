@@ -184,13 +184,28 @@ final class RestApiLog {
 	 * @return WP_REST_Response|WP_Error
 	 */
 	public static function ignore_row( WP_REST_Request $request ) {
+		$address = self::ignore( (int) $request['id'] );
+		if ( $address instanceof WP_Error ) {
+			return $address;
+		}
+
+		return new WP_REST_Response( array( 'ignored' => $address ) );
+	}
+
+	/**
+	 * Add a row's address to the ignore list and drop the row.
+	 *
+	 * @param int $id The row.
+	 * @return string|WP_Error The address.
+	 */
+	public static function ignore( int $id ) {
 		$missing = self::missing_table();
 		if ( $missing ) {
 			return $missing;
 		}
 		global $wpdb;
 		list( , $table ) = Lifecycle::table_names();
-		$address         = $wpdb->get_var( $wpdb->prepare( "SELECT address FROM {$table} WHERE id = %d", (int) $request['id'] ) );
+		$address         = $wpdb->get_var( $wpdb->prepare( "SELECT address FROM {$table} WHERE id = %d", $id ) );
 		if ( null === $address ) {
 			return self::not_found();
 		}
@@ -203,9 +218,9 @@ final class RestApiLog {
 		}
 		$saved['ignored_paths'] = array_values( $ignored );
 		update_option( 'perfredir_settings', $saved );
-		self::remove( (int) $request['id'] );
+		self::remove( $id );
 
-		return new WP_REST_Response( array( 'ignored' => $address ) );
+		return $address;
 	}
 
 	/**
@@ -214,7 +229,7 @@ final class RestApiLog {
 	 * @param int $id The row.
 	 * @return true|WP_Error
 	 */
-	private static function remove( int $id ) {
+	public static function remove( int $id ) {
 		$missing = self::missing_table();
 		if ( $missing ) {
 			return $missing;

@@ -209,7 +209,7 @@ v0.1 takes A. A source that belongs to a live page is shown a warning on save: "
   9. `LogPruner`: retention and "Clear log" as batched jobs (CORE C5).
   10. `CsvPorter`: export, import check, batched import.
   11. `RulesScreen`: list table, add and edit form, settings, Tools tab (CORE C3). The Rules tab's list table is `RulesTable` (a `WP_List_Table`, so the screen file stays under 300 lines).
-  12. `LogScreen`: the 404 table and its actions.
+  12. `LogScreen`: the 404 table and its actions. The 404 log tab is `LogScreen`, its list table `LogTable`.
   13. `RestApi`: the routes (CORE C4). The log routes live in `RestApiLog` and the import and export routes in `RestApiImport`, registered by `RestApi` (the file stays under 300 lines).
   14. `Cli`: the WP-CLI commands.
   15. `Companions`: detect another redirect module; the pre-fill address.
