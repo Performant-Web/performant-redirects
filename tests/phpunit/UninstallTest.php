@@ -60,6 +60,7 @@ class UninstallTest extends WP_UnitTestCase {
 		);
 		update_option( 'perfredir_settings', array( 'keep_data' => $keep_data ), false );
 		update_option( 'perfredir_log_rows', 3, false );
+		update_option( 'perfredir_skipped_changes', array( array( 'reason' => 'loop' ) ), false );
 		set_transient( 'perfredir_import_abc', array( 'rows' => array() ), HOUR_IN_SECONDS );
 		set_transient( 'perfredir_notice_1', 'Saved', 120 );
 		wp_schedule_event( time() + 60, 'daily', Lifecycle::PRUNE_HOOK );

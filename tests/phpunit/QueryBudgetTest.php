@@ -7,6 +7,7 @@
 
 namespace Performant\Redirects\Tests;
 
+use Performant\Redirects\AddressWatcher;
 use Performant\Redirects\Lifecycle;
 use Performant\Redirects\NotFoundLog;
 use Performant\Redirects\RequestHandler;
@@ -32,6 +33,10 @@ class QueryBudgetTest extends WP_UnitTestCase {
 	public function tear_down() {
 		RequestHandler::$terminator = null;
 		NotFoundLog::$cap_override  = null;
+		AddressWatcher::$is_cli     = null;
+		AddressWatcher::reset();
+		remove_action( 'pre_post_update', array( AddressWatcher::class, 'remember' ) );
+		remove_action( 'post_updated', array( AddressWatcher::class, 'compare' ) );
 		parent::tear_down();
 	}
 
@@ -79,5 +84,73 @@ class QueryBudgetTest extends WP_UnitTestCase {
 		$this->queries_for( 'http://example.test/first' );
 		$this->assertLessThanOrEqual( 3, $this->queries_for( 'http://example.test/second' ) );
 		$this->assertLessThanOrEqual( 3, $this->queries_for( 'http://example.test/first' ) );
+	}
+
+	public function test_v02_settings_on_a_front_end_page_adds_none_and_no_watcher(): void {
+		update_option(
+			'perfredir_settings',
+			array(
+				'redirect_on_change' => true,
+				'count_hits'         => true,
+			),
+			false
+		);
+		$id = self::factory()->post->create(
+			array(
+				'post_type' => 'page',
+				'post_name' => 'about',
+			)
+		);
+		foreach ( array( '/%postname%/', '' ) as $structure ) {
+			$this->set_permalink_structure( $structure );
+			$url = get_permalink( $id );
+			$this->assertSame( 0, $this->queries_for( $url ), $url );
+			$_SERVER['REQUEST_URI'] = (string) wp_parse_url( $url, PHP_URL_PATH ) . ( '' === $structure ? '?page_id=' . $id : '' );
+			AddressWatcher::$is_cli = false;
+			AddressWatcher::register();
+			$this->assertFalse( has_action( 'pre_post_update', array( AddressWatcher::class, 'remember' ) ), $url );
+			$this->assertFalse( has_action( 'post_updated', array( AddressWatcher::class, 'compare' ) ), $url );
+		}
+	}
+
+	public function test_a_post_save_with_the_watcher_on_adds_at_most_three(): void {
+		global $wpdb;
+		AddressWatcher::$is_cli = true;
+		AddressWatcher::register();
+		$off = self::factory()->post->create(
+			array(
+				'post_type' => 'page',
+				'post_name' => 'off',
+			)
+		);
+		$on  = self::factory()->post->create(
+			array(
+				'post_type' => 'page',
+				'post_name' => 'on',
+			)
+		);
+
+		update_option( 'perfredir_settings', array( 'redirect_on_change' => false ), false );
+		$before = $wpdb->num_queries;
+		wp_update_post(
+			array(
+				'ID'        => $off,
+				'post_name' => 'off-2',
+			)
+		);
+		$without = $wpdb->num_queries - $before;
+
+		update_option( 'perfredir_settings', array( 'redirect_on_change' => true ), false );
+		$before = $wpdb->num_queries;
+		wp_update_post(
+			array(
+				'ID'        => $on,
+				'post_name' => 'on-2',
+			)
+		);
+		$with = $wpdb->num_queries - $before;
+
+		$this->assertSame( 1, RuleStore::count() );
+		$this->assertLessThanOrEqual( 3, $with - $without );
 	}
 }

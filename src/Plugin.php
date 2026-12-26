@@ -38,6 +38,7 @@ final class Plugin {
 		ToolsTab::register();
 		SettingsTab::register();
 		Privacy::register();
+		AddressWatcher::register();
 
 		if ( defined( 'WP_CLI' ) && WP_CLI ) {
 			\WP_CLI::add_command( 'performant-redirects', Cli::class );
