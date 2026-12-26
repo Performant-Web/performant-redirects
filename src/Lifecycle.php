@@ -38,7 +38,7 @@ final class Lifecycle {
 	 * Hook the admin-only upgrade check and the multisite site events.
 	 */
 	public static function register(): void {
-		add_action( 'admin_init', array( self::class, 'maybe_upgrade' ) );
+		add_action( 'admin_init', array( self::class, 'maybe_upgrade_on_our_screen' ) );
 		add_action( 'wp_initialize_site', array( self::class, 'initialize_site' ), 900 );
 		add_action( 'wp_uninitialize_site', array( self::class, 'uninitialize_site' ), 900 );
 	}
@@ -64,6 +64,17 @@ final class Lifecycle {
 				wp_clear_scheduled_hook( self::PRUNE_HOOK );
 			}
 		);
+	}
+
+	/**
+	 * The admin_init callback: check the schema version on our own screen only, so every other admin
+	 * screen gets +0 queries (SPEC §10; the version option is not autoloaded, so reading it costs one).
+	 */
+	public static function maybe_upgrade_on_our_screen(): void {
+		$page = isset( $_GET['page'] ) ? sanitize_key( wp_unslash( $_GET['page'] ) ) : ''; // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Only compared with our screen's slug; nothing changes because of it.
+		if ( RulesScreen::SLUG === $page ) {
+			self::maybe_upgrade();
+		}
 	}
 
 	/**

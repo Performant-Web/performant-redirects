@@ -1,6 +1,6 @@
 import { request as playwrightRequest, type APIRequestContext } from '@playwright/test';
 import { test, expect, type RequestUtils } from '@wordpress/e2e-test-utils-playwright';
-import { perfHarness, perfSamples } from '../utils/debug-log';
+import { perfHarness, perfSamples, testsCli } from '../utils/debug-log';
 
 // Org pain suite, frontend-zero (QUALITY §3 and §5, SPEC §10): five front-end URLs, each
 // requested 50 times with the plugin inactive and 50 times active (in alternating rounds),
@@ -104,6 +104,9 @@ test.describe( 'Org pain suite: nothing added to the front end', () => {
 		pageId = page.id;
 		const category = ( await requestUtils.rest( { path: '/wp/v2/categories/1' } ) ) as { link: string };
 		frontEnd = [ '/', pathOf( post.link ), pathOf( page.link ), pathOf( category.link ), '/?p=999999999' ];
+		// The dev stack stores its rewrite rules without the category and tag ones, so the category
+		// archive would answer 404 and be measured as a missing page. Store the full set.
+		testsCli( 'wp rewrite flush' );
 		perfHarness( 'on' );
 	} );
 
@@ -119,6 +122,9 @@ test.describe( 'Org pain suite: nothing added to the front end', () => {
 		const visitor = await playwrightRequest.newContext( { baseURL, storageState: { cookies: [], origins: [] } } );
 		const missing = await visitor.get( '/?p=999999999', { maxRedirects: 0 } );
 		expect( missing.status(), 'the fifth URL is a 404' ).toBe( 404 );
+		for ( const path of frontEnd.slice( 0, 4 ) ) {
+			expect( ( await visitor.get( path, { maxRedirects: 0 } ) ).status(), `${ path } loads normally` ).toBe( 200 );
+		}
 
 		const { off, on, samples } = await compare( requestUtils, visitor, frontEnd, RUNS );
 		await visitor.dispose();

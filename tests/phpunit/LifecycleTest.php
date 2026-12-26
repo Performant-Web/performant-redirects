@@ -113,6 +113,34 @@ class LifecycleTest extends WP_UnitTestCase {
 		$this->assertSame( Lifecycle::DB_VERSION, get_option( Lifecycle::VERSION_OPTION ) );
 	}
 
+	public function test_admin_init_does_not_read_the_schema_version_on_other_screens() {
+		update_option( Lifecycle::VERSION_OPTION, '0' );
+		unset( $_GET['page'] );
+		Lifecycle::register();
+		global $wpdb;
+
+		$before = $wpdb->num_queries;
+		Lifecycle::maybe_upgrade_on_our_screen();
+
+		$this->assertSame( $before, $wpdb->num_queries, 'Other admin screens get +0 queries (SPEC §10).' );
+		$this->assertSame( '0', get_option( Lifecycle::VERSION_OPTION ) );
+	}
+
+	public function test_admin_init_upgrades_on_our_screen() {
+		update_option( Lifecycle::VERSION_OPTION, '0' );
+		$_GET['page'] = 'performant-redirects';
+		Lifecycle::maybe_upgrade_on_our_screen();
+		unset( $_GET['page'] );
+
+		$this->assertSame( Lifecycle::DB_VERSION, get_option( Lifecycle::VERSION_OPTION ) );
+	}
+
+	public function test_admin_init_is_hooked_to_the_screen_check_only() {
+		Lifecycle::register();
+		$this->assertNotFalse( has_action( 'admin_init', array( Lifecycle::class, 'maybe_upgrade_on_our_screen' ) ) );
+		$this->assertFalse( has_action( 'admin_init', array( Lifecycle::class, 'maybe_upgrade' ) ) );
+	}
+
 	public function test_deactivation_keeps_tables_and_rows() {
 		global $wpdb;
 		Lifecycle::activate();
