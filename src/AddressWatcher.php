@@ -240,6 +240,23 @@ final class AddressWatcher {
 	}
 
 	/**
+	 * The changes that were not redirected, newest first, until the owner dismisses them.
+	 *
+	 * @return array<int, array{reason: string, old: string, new: string, time: int}>
+	 */
+	public static function skipped(): array {
+		$list = get_option( self::SKIPPED_OPTION, array() );
+		return is_array( $list ) ? array_values( $list ) : array();
+	}
+
+	/**
+	 * Dismiss the Rules tab's not-redirected notice (its button, and DELETE /rules/skipped).
+	 */
+	public static function clear_skipped(): void {
+		delete_option( self::SKIPPED_OPTION );
+	}
+
+	/**
 	 * Keep the change that made no rule, for the Rules screen.
 	 *
 	 * @param string $reason Why: front_page, protected, loop, cap, invalid or error.

@@ -33,6 +33,7 @@ final class RulesScreen {
 		}
 		add_action( 'admin_menu', array( self::class, 'menu' ) );
 		add_action( 'admin_post_perfredir_save_rule', array( self::class, 'handle_save' ) );
+		add_action( 'admin_post_perfredir_dismiss_skipped', array( self::class, 'handle_dismiss_skipped' ) );
 	}
 
 	/**
@@ -71,6 +72,16 @@ final class RulesScreen {
 		check_admin_referer( self::NONCE, 'perfredir_nonce' );
 		// phpcs:ignore WordPress.Security.NonceVerification.Missing -- Checked just above.
 		self::finish( self::save( wp_unslash( $_POST ) ) );
+	}
+
+	/**
+	 * The not-redirected notice's Dismiss button (admin-post.php), then back to the Rules tab.
+	 */
+	public static function handle_dismiss_skipped(): void {
+		self::require_admin();
+		check_admin_referer( self::NONCE, 'perfredir_nonce' );
+		AddressWatcher::clear_skipped();
+		self::finish( null );
 	}
 
 	/**
@@ -231,6 +242,7 @@ final class RulesScreen {
 		} elseif ( array() !== $errors ) {
 			self::render_missing_table( $errors );
 		} else {
+			self::render_skipped();
 			self::render_form();
 			self::render_list();
 		}
@@ -283,6 +295,69 @@ final class RulesScreen {
 		if ( '' !== $line ) {
 			echo '<div class="notice notice-info inline"><p>' . esc_html( $line ) . '</p></div>';
 		}
+	}
+
+	/**
+	 * The Rules tab's line for address changes that were not redirected, until dismissed (F12).
+	 */
+	private static function render_skipped(): void {
+		$list = AddressWatcher::skipped();
+		if ( array() === $list ) {
+			return;
+		}
+		$count = count( $list );
+		/* translators: %s: how many address changes were not redirected. */
+		$head = sprintf( _n( '%s address change was not redirected', '%s address changes were not redirected', $count, 'performant-redirects' ), number_format_i18n( $count ) );
+		$body = '';
+		if ( 1 === $count ) {
+			$head .= ': ' . self::skip_reason( (string) $list[0]['reason'] );
+		} else {
+			$head .= ':';
+			$items = array();
+			foreach ( array_slice( $list, 0, 5 ) as $entry ) {
+				$items[] = '<li>' . esc_html( $entry['old'] . ' → ' . $entry['new'] . ': ' . self::skip_reason( (string) $entry['reason'] ) ) . '</li>';
+			}
+			$body = '<ul>' . implode( '', $items ) . '</ul>';
+		}
+		$link = '';
+		if ( in_array( 'cap', array_column( $list, 'reason' ), true ) ) {
+			$link = '<p><a href="' . esc_url( self::url( array( 'tab' => 'tools' ) ) ) . '">' . esc_html__( 'Export your redirects', 'performant-redirects' ) . '</a></p>';
+		}
+		echo '<div class="notice notice-warning inline"><p>' . esc_html( $head ) . '</p>' . $body . $link; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- $body and $link are escaped above.
+		echo '<form method="post" action="' . esc_url( admin_url( 'admin-post.php' ) ) . '"><input type="hidden" name="action" value="perfredir_dismiss_skipped" />';
+		wp_nonce_field( self::NONCE, 'perfredir_nonce' );
+		submit_button( __( 'Dismiss', 'performant-redirects' ), 'secondary', 'submit', false );
+		echo '</form></div>';
+	}
+
+	/**
+	 * A plain-words reason a change was not redirected.
+	 *
+	 * @param string $reason The reason AddressWatcher stored.
+	 */
+	private static function skip_reason( string $reason ): string {
+		switch ( $reason ) {
+			case 'front_page':
+				return __( 'it is the front page', 'performant-redirects' );
+			case 'protected':
+				return __( 'the old address is protected', 'performant-redirects' );
+			case 'loop':
+				return __( 'it would make a loop', 'performant-redirects' );
+			case 'cap':
+				/* translators: %s: the most redirects the plugin keeps. */
+				return sprintf( __( 'the %s-redirect limit is reached', 'performant-redirects' ), number_format_i18n( RuleStore::cap() ) );
+			case 'invalid':
+				return __( 'the new address is not valid', 'performant-redirects' );
+		}
+		return __( 'the redirect could not be saved', 'performant-redirects' );
+	}
+
+	/**
+	 * The origin the list shows: 'auto', 'manual', or '' for both.
+	 */
+	public static function current_origin(): string {
+		$origin = isset( $_GET['origin'] ) ? sanitize_key( wp_unslash( $_GET['origin'] ) ) : ''; // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- A view, not a change.
+		return in_array( $origin, RuleStore::ORIGINS, true ) ? $origin : '';
 	}
 
 	/**
@@ -340,12 +415,31 @@ final class RulesScreen {
 	}
 
 	/**
+	 * The two views: every rule, or only those AddressWatcher added.
+	 */
+	private static function render_views(): void {
+		$links = array();
+		foreach ( array(
+			''     => __( 'All', 'performant-redirects' ),
+			'auto' => __( 'Added automatically', 'performant-redirects' ),
+		) as $origin => $label ) {
+			$current = self::current_origin() === $origin ? ' aria-current="page" class="current"' : '';
+			$links[] = '<a href="' . esc_url( self::url( '' === $origin ? array() : array( 'origin' => $origin ) ) ) . '"' . $current . '>' . esc_html( $label ) . '</a>';
+		}
+		echo '<p class="perfredir-views">' . implode( ' | ', $links ) . '</p>'; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Each link is escaped above.
+	}
+
+	/**
 	 * The list, its search box and its bulk action.
 	 */
 	private static function render_list(): void {
 		$table = new RulesTable( Guard::chains(), self::url() );
 		$table->prepare_items();
+		self::render_views();
 		echo '<form method="get"><input type="hidden" name="page" value="' . esc_attr( self::SLUG ) . '" />';
+		if ( '' !== self::current_origin() ) {
+			echo '<input type="hidden" name="origin" value="' . esc_attr( self::current_origin() ) . '" />';
+		}
 		$table->search_box( __( 'Search redirects', 'performant-redirects' ), 'perfredir-search' );
 		echo '</form><form method="post" action="' . esc_url( self::url() ) . '">';
 		wp_nonce_field( self::NONCE, 'perfredir_nonce' );

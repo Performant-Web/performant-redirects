@@ -58,6 +58,10 @@ final class RestApi {
 							'type'    => 'string',
 							'default' => '',
 						),
+						'origin'   => array(
+							'type' => 'string',
+							'enum' => RuleStore::ORIGINS,
+						),
 					),
 				),
 				array(
@@ -94,6 +98,15 @@ final class RestApi {
 				'permission_callback' => $can,
 			)
 		);
+		register_rest_route(
+			self::NAMESPACE,
+			'/rules/skipped',
+			array(
+				'methods'             => WP_REST_Server::DELETABLE,
+				'callback'            => array( self::class, 'dismiss_skipped' ),
+				'permission_callback' => $can,
+			)
+		);
 		RestApiLog::routes( $can );
 		RestApiImport::routes( $can );
 	}
@@ -115,7 +128,7 @@ final class RestApi {
 	 */
 	public static function list_rules( WP_REST_Request $request ) {
 		$per_page = (int) $request['per_page'];
-		$list     = RuleStore::list( (int) $request['page'], $per_page, (string) $request['search'] );
+		$list     = RuleStore::list( (int) $request['page'], $per_page, (string) $request['search'], (string) ( $request['origin'] ?? '' ) );
 		if ( is_wp_error( $list ) ) {
 			return self::error( $list );
 		}
@@ -205,6 +218,15 @@ final class RestApi {
 				'id'      => $id,
 			)
 		);
+	}
+
+	/**
+	 * DELETE /rules/skipped: dismiss the not-redirected notice, as its button does.
+	 */
+	public static function dismiss_skipped(): WP_REST_Response {
+		AddressWatcher::clear_skipped();
+
+		return new WP_REST_Response( array( 'dismissed' => true ) );
 	}
 
 	/**
@@ -335,6 +357,7 @@ final class RestApi {
 			'kind'    => $row['kind'],
 			'match'   => $row['match'],
 			'created' => $row['created'],
+			'origin'  => $row['origin'],
 			'chain'   => $chain,
 		);
 	}
