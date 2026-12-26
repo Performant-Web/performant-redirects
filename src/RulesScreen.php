@@ -34,6 +34,32 @@ final class RulesScreen {
 		add_action( 'admin_menu', array( self::class, 'menu' ) );
 		add_action( 'admin_post_perfredir_save_rule', array( self::class, 'handle_save' ) );
 		add_action( 'admin_post_perfredir_dismiss_skipped', array( self::class, 'handle_dismiss_skipped' ) );
+		add_action( 'admin_enqueue_scripts', array( self::class, 'enqueue' ) );
+	}
+
+	/**
+	 * Load the Reset counts progress script on the Rules tab.
+	 *
+	 * @param string $hook The admin page's hook suffix.
+	 */
+	public static function enqueue( string $hook ): void {
+		if ( 'tools_page_' . self::SLUG !== $hook || 'rules' !== self::current_tab() ) {
+			return;
+		}
+		wp_enqueue_script( 'perfredir-rules-screen', plugins_url( 'assets/js/rules-screen.js', PERFREDIR_FILE ), array(), PERFREDIR_VERSION, true );
+		wp_localize_script(
+			'perfredir-rules-screen',
+			'perfredirRules',
+			array(
+				'url'     => rest_url( RestApi::NAMESPACE . '/rules/hits/reset' ),
+				'nonce'   => wp_create_nonce( 'wp_rest' ),
+				'confirm' => __( 'Reset the counts of all your redirects, not only the ticked ones? This cannot be undone.', 'performant-redirects' ),
+				/* translators: %s: the number of redirects reset so far. */
+				'working' => __( 'Resetting counts: %s redirects done.', 'performant-redirects' ),
+				'done'    => __( 'Counts reset.', 'performant-redirects' ),
+				'failed'  => __( 'The counts could not be reset.', 'performant-redirects' ),
+			)
+		);
 	}
 
 	/**
@@ -178,6 +204,13 @@ final class RulesScreen {
 			);
 		} elseif ( ( isset( $post['action'] ) && 'delete' === $post['action'] ) || ( isset( $post['action2'] ) && 'delete' === $post['action2'] ) ) {
 			$ids = isset( $post['ids'] ) ? array_map( 'absint', (array) $post['ids'] ) : array();
+		} elseif ( ( isset( $post['action'] ) && 'reset_counts' === $post['action'] ) || ( isset( $post['action2'] ) && 'reset_counts' === $post['action2'] ) ) {
+			// Without the script, one step of 500 rules; the script runs every step.
+			HitCounter::reset_batch( 0 );
+			return array(
+				'type'    => 'success',
+				'message' => __( 'Counts reset for the first 500 redirects. Turn on JavaScript to reset them all.', 'performant-redirects' ),
+			);
 		} else {
 			return null;
 		}
@@ -361,6 +394,13 @@ final class RulesScreen {
 	}
 
 	/**
+	 * Whether the list shows only rules never used. Only while counting is on.
+	 */
+	public static function never_used(): bool {
+		return isset( $_GET['never_used'] ) && HitCounter::is_on(); // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- A view, not a change.
+	}
+
+	/**
 	 * The error box for a missing table.
 	 *
 	 * @param string[] $tables The missing tables.
@@ -423,8 +463,12 @@ final class RulesScreen {
 			''     => __( 'All', 'performant-redirects' ),
 			'auto' => __( 'Added automatically', 'performant-redirects' ),
 		) as $origin => $label ) {
-			$current = self::current_origin() === $origin ? ' aria-current="page" class="current"' : '';
+			$current = self::current_origin() === $origin && ! self::never_used() ? ' aria-current="page" class="current"' : '';
 			$links[] = '<a href="' . esc_url( self::url( '' === $origin ? array() : array( 'origin' => $origin ) ) ) . '"' . $current . '>' . esc_html( $label ) . '</a>';
+		}
+		if ( HitCounter::is_on() ) {
+			$current = self::never_used() ? ' aria-current="page" class="current"' : '';
+			$links[] = '<a href="' . esc_url( self::url( array( 'never_used' => 1 ) ) ) . '"' . $current . '>' . esc_html__( 'Never used', 'performant-redirects' ) . '</a>';
 		}
 		echo '<p class="perfredir-views">' . implode( ' | ', $links ) . '</p>'; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Each link is escaped above.
 	}

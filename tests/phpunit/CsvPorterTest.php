@@ -5,6 +5,8 @@
  * @package Performant\Redirects
  */
 
+// phpcs:disable WordPress.DB.DirectDatabaseQuery, WordPress.Arrays.ArrayDeclarationSpacing
+
 namespace Performant\Redirects\Tests;
 
 use Performant\Redirects\CsvPorter;
@@ -237,5 +239,18 @@ class CsvPorterTest extends WP_UnitTestCase {
 		$this->assertSame( array( 3 ), array_column( $bad['errors'], 'line' ) );
 		$this->assertNotSame( '', $bad['errors'][0]['reason'] );
 		$this->assertSame( 0, RuleStore::count() );
+	}
+
+	public function test_export_has_no_counts_and_import_sets_none() {
+		global $wpdb;
+		$id = $this->store( '/a', '/b' );
+		$wpdb->update( Lifecycle::table_names()[0], array( 'hits' => 7 ), array( 'id' => $id ) );
+		$csv = CsvPorter::export();
+		$this->assertSame( '"source","target","kind","match"', explode( "\n", trim( $csv ) )[0] );
+		$this->assertStringNotContainsString( '7', $csv );
+		RuleStore::delete( $id );
+		$result = CsvPorter::import( array( array( 'source' => '/a', 'target' => '/b', 'kind' => 301 ) ), false );
+		$this->assertSame( 1, $result['added'] );
+		$this->assertSame( 0, (int) $wpdb->get_var( 'SELECT hits FROM ' . Lifecycle::table_names()[0] ) ); // phpcs:ignore WordPress.DB
 	}
 }

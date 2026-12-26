@@ -43,24 +43,37 @@ final class RestApi {
 					'callback'            => array( self::class, 'list_rules' ),
 					'permission_callback' => $can,
 					'args'                => array(
-						'page'     => array(
+						'page'       => array(
 							'type'    => 'integer',
 							'minimum' => 1,
 							'default' => 1,
 						),
-						'per_page' => array(
+						'per_page'   => array(
 							'type'    => 'integer',
 							'minimum' => 1,
 							'maximum' => 100,
 							'default' => 50,
 						),
-						'search'   => array(
+						'search'     => array(
 							'type'    => 'string',
 							'default' => '',
 						),
-						'origin'   => array(
+						'origin'     => array(
 							'type' => 'string',
 							'enum' => RuleStore::ORIGINS,
+						),
+						'orderby'    => array(
+							'type' => 'string',
+							'enum' => array( 'hits', 'last_hit' ),
+						),
+						'order'      => array(
+							'type'    => 'string',
+							'enum'    => array( 'asc', 'desc' ),
+							'default' => 'desc',
+						),
+						'never_used' => array(
+							'type'    => 'boolean',
+							'default' => false,
 						),
 					),
 				),
@@ -108,6 +121,7 @@ final class RestApi {
 			)
 		);
 		RestApiLog::routes( $can );
+		RestApiHits::routes( $can );
 		RestApiImport::routes( $can );
 	}
 
@@ -128,14 +142,15 @@ final class RestApi {
 	 */
 	public static function list_rules( WP_REST_Request $request ) {
 		$per_page = (int) $request['per_page'];
-		$list     = RuleStore::list( (int) $request['page'], $per_page, (string) $request['search'], (string) ( $request['origin'] ?? '' ) );
+		$list     = RuleStore::list( (int) $request['page'], $per_page, (string) $request['search'], (string) ( $request['origin'] ?? '' ), (string) ( $request['orderby'] ?? '' ), (string) $request['order'], (bool) $request['never_used'] );
 		if ( is_wp_error( $list ) ) {
 			return self::error( $list );
 		}
-		$chains = Guard::chains();
-		$rules  = array();
+		$chains   = Guard::chains();
+		$rules    = array();
+		$counting = HitCounter::is_on();
 		foreach ( $list['rows'] as $row ) {
-			$rules[] = self::shape( $row, $chains[ $row['id'] ] ?? null );
+			$rules[] = self::shape( $row, $chains[ $row['id'] ] ?? null ) + array( 'counting' => $counting );
 		}
 		$pages    = (int) ceil( $list['total'] / $per_page );
 		$response = new WP_REST_Response(
@@ -351,14 +366,16 @@ final class RestApi {
 	 */
 	private static function shape( array $row, ?array $chain ): array {
 		return array(
-			'id'      => $row['id'],
-			'source'  => $row['source'],
-			'target'  => $row['target'],
-			'kind'    => $row['kind'],
-			'match'   => $row['match'],
-			'created' => $row['created'],
-			'origin'  => $row['origin'],
-			'chain'   => $chain,
+			'id'       => $row['id'],
+			'source'   => $row['source'],
+			'target'   => $row['target'],
+			'kind'     => $row['kind'],
+			'match'    => $row['match'],
+			'created'  => $row['created'],
+			'origin'   => $row['origin'],
+			'hits'     => (int) ( $row['hits'] ?? 0 ),
+			'last_hit' => empty( $row['last_hit'] ) ? null : gmdate( 'c', (int) strtotime( $row['last_hit'] . ' UTC' ) ),
+			'chain'    => $chain,
 		);
 	}
 

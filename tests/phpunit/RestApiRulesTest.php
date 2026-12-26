@@ -8,6 +8,8 @@
 // Test code: compact request arrays, the WordPress REST globals and the kill-switch constant are the point.
 // phpcs:disable WordPress.Arrays.ArrayDeclarationSpacing.AssociativeArrayFound, WordPress.NamingConventions.PrefixAllGlobals
 
+// phpcs:disable WordPress.DB.DirectDatabaseQuery, WordPress.Arrays.ArrayDeclarationSpacing
+
 namespace Performant\Redirects\Tests;
 
 use Performant\Redirects\AddressWatcher;
@@ -277,5 +279,48 @@ class RestApiRulesTest extends WP_UnitTestCase {
 		wp_set_current_user( self::factory()->user->create( array( 'role' => 'administrator' ) ) );
 		$this->assertSame( 200, $this->call( 'DELETE', '/rules/skipped' )->get_status() );
 		$this->assertFalse( get_option( AddressWatcher::SKIPPED_OPTION, false ) );
+	}
+
+	private function set_hits( int $id, int $hits ): void {
+		global $wpdb;
+		$wpdb->update( Lifecycle::table_names()[0], array( 'hits' => $hits ), array( 'id' => $id ) );
+	}
+
+	public function test_orderby_hits_and_never_used(): void {
+		$a = $this->add( '/a', '/x' );
+		$b = $this->add( '/b', '/x' );
+		$this->add( '/c', '/x' );
+		$this->set_hits( $a, 2 );
+		$this->set_hits( $b, 9 );
+		$data = $this->call( 'GET', '/rules', array( 'orderby' => 'hits', 'order' => 'desc' ) )->get_data();
+		$this->assertSame( $b, $data['rules'][0]['id'] );
+		$this->assertSame( 9, $data['rules'][0]['hits'] );
+		$this->assertNull( $data['rules'][0]['last_hit'] );
+		$this->assertFalse( $data['rules'][0]['counting'] );
+		$never = $this->call( 'GET', '/rules', array( 'never_used' => '1' ) )->get_data();
+		$this->assertSame( 1, $never['total'] );
+	}
+
+	public function test_bad_orderby_is_400(): void {
+		$response = $this->call( 'GET', '/rules', array( 'orderby' => 'bogus' ) );
+		$this->assertSame( 400, $response->get_status() );
+	}
+
+	public function test_reset_runs_in_batches_of_500(): void {
+		global $wpdb;
+		$table = Lifecycle::table_names()[0];
+		for ( $i = 0; $i < 1200; $i++ ) {
+			$wpdb->insert( $table, array( 'source' => "/s{$i}", 'target' => '/t', 'kind' => 301, 'match' => 'exact', 'lookup_key' => "k{$i}", 'hits' => 5, 'last_hit' => '2026-01-01 00:00:00', 'created' => '2026-01-01 00:00:00' ) );
+		}
+		$this->assertSame( 500, $this->call( 'POST', '/rules/hits/reset', array( 'offset' => 0 ) )->get_data()['next_offset'] );
+		$this->assertSame( 1000, $this->call( 'POST', '/rules/hits/reset', array( 'offset' => 500 ) )->get_data()['next_offset'] );
+		$this->assertNull( $this->call( 'POST', '/rules/hits/reset', array( 'offset' => 1000 ) )->get_data()['next_offset'] );
+		$this->assertSame( 0, (int) $wpdb->get_var( "SELECT COUNT(*) FROM {$table} WHERE hits <> 0 OR last_hit IS NOT NULL" ) ); // phpcs:ignore WordPress.DB
+	}
+
+	public function test_an_editor_gets_403_on_hit_routes(): void {
+		wp_set_current_user( self::factory()->user->create( array( 'role' => 'editor' ) ) );
+		$this->assertSame( 403, $this->call( 'POST', '/rules/hits/reset' )->get_status() );
+		$this->assertSame( 403, $this->call( 'GET', '/rules', array( 'orderby' => 'hits' ) )->get_status() );
 	}
 }
