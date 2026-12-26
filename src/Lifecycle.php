@@ -35,6 +35,11 @@ final class Lifecycle {
 	private const OPTIONS = array( self::VERSION_OPTION, 'perfredir_settings', 'perfredir_log_rows' );
 
 	/**
+	 * Scheduled events this plugin uses: the daily prune and the "Clear log" steps.
+	 */
+	private const EVENT_HOOKS = array( self::PRUNE_HOOK, LogPruner::CLEAR_HOOK );
+
+	/**
 	 * Hook the admin-only upgrade check and the multisite site events.
 	 */
 	public static function register(): void {
@@ -135,21 +140,88 @@ final class Lifecycle {
 	}
 
 	/**
-	 * A deleted site loses its two tables and its options.
+	 * A deleted site loses its two tables. Its options went with its options table, which WordPress drops first.
 	 *
 	 * @param WP_Site $old_site The site being deleted.
 	 */
 	public static function uninitialize_site( $old_site ): void {
+		switch_to_blog( (int) $old_site->blog_id );
+		self::drop_tables();
+		restore_current_blog();
+	}
+
+	/**
+	 * Plugin uninstall (uninstall.php), on every site of a network, 100 sites at a time (SPEC §14).
+	 */
+	public static function uninstall(): void {
+		if ( ! is_multisite() ) {
+			self::uninstall_site();
+			return;
+		}
+		$offset = 0;
+		do {
+			$site_ids = get_sites(
+				array(
+					'fields' => 'ids',
+					'number' => 100,
+					'offset' => $offset,
+				)
+			);
+			foreach ( $site_ids as $site_id ) {
+				switch_to_blog( (int) $site_id );
+				self::uninstall_site();
+				restore_current_blog();
+			}
+			$offset   += 100;
+			$full_page = 100 === count( $site_ids );
+		} while ( $full_page );
+	}
+
+	/**
+	 * This site's events always go; its tables, options and transients too unless the owner ticked "keep data".
+	 */
+	public static function uninstall_site(): void {
+		foreach ( self::EVENT_HOOKS as $hook ) {
+			wp_clear_scheduled_hook( $hook );
+		}
+		$settings = get_option( 'perfredir_settings' );
+		if ( is_array( $settings ) && ! empty( $settings['keep_data'] ) ) {
+			return;
+		}
+		self::remove_site_data();
+	}
+
+	/**
+	 * Drop this site's two tables and delete its options and transients.
+	 */
+	private static function remove_site_data(): void {
 		global $wpdb;
 
-		switch_to_blog( (int) $old_site->blog_id );
-		foreach ( self::table_names() as $table ) {
-			$wpdb->query( "DROP TABLE IF EXISTS `{$table}`" ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.SchemaChange, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Our own table names, the site is being deleted.
-		}
+		self::drop_tables();
 		foreach ( self::OPTIONS as $option ) {
 			delete_option( $option );
 		}
-		restore_current_blog();
+		// Transient names carry a token or a user ID, so they are found by prefix. With an object cache they expire on their own.
+		$wpdb->query( // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Once, at uninstall.
+			$wpdb->prepare(
+				"DELETE FROM {$wpdb->options} WHERE option_name LIKE %s OR option_name LIKE %s",
+				$wpdb->esc_like( '_transient_perfredir_' ) . '%',
+				$wpdb->esc_like( '_transient_timeout_perfredir_' ) . '%'
+			)
+		);
+		wp_cache_delete( 'alloptions', 'options' );
+		wp_cache_delete( 'notoptions', 'options' );
+	}
+
+	/**
+	 * Drop this site's two tables.
+	 */
+	private static function drop_tables(): void {
+		global $wpdb;
+
+		foreach ( self::table_names() as $table ) {
+			$wpdb->query( "DROP TABLE IF EXISTS `{$table}`" ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.SchemaChange, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Our own table names, at uninstall or site deletion.
+		}
 	}
 
 	/**

@@ -222,7 +222,7 @@ v0.1 takes A. A source that belongs to a live page is shown a warning on save: "
 | --- | --- | --- | --- |
 | Rules: id, `lookup_key` (char 40, unique), `source` (varchar 1000), `match` (exact or wildcard), `target` (varchar 2000), `kind` (301, 302, 307, 410), `created` | table `{prefix}perfredir_rules`, unique index on `lookup_key` | empty | yes, unless "keep data" |
 | 404 log: id, `address_key` (char 40, unique), `address` (varchar 255, path only), `referrer_host` (varchar 191, the latest), `hits` (int), `first_seen`, `last_seen` | table `{prefix}perfredir_log`, unique index on `address_key`, index on `last_seen` and on `hits` | empty | yes, unless "keep data" |
-| Settings: retention days (7, 30, 90), ignore list (extensions and paths), keep data on uninstall | one option `perfredir_settings`, autoload `no` | 30 days; images, scripts, styles, fonts, `favicon.ico`, `robots.txt`, `apple-touch-icon*`; off | yes |
+| Settings: retention days (7, 30, 90), ignore list (extensions and paths), keep data on uninstall | one option `perfredir_settings`, autoload `no` | 30 days; images, scripts, styles, fonts, `favicon.ico`, `robots.txt`, `apple-touch-icon*`; off | yes, unless "keep data" |
 | Schema version | option `perfredir_db_version`, autoload `no`, read only on activation and on our own screen's `admin_init` (no other admin screen gets a query) | not set | yes |
 | Log row count | option `perfredir_log_rows`, autoload `no` | 0 | yes |
 | Prune job | one scheduled event, daily | on while the log has rows | yes |
@@ -301,7 +301,7 @@ Edge cases to test: empty log; empty rule list; a source with a space, a plus si
 - **Install:** creates both tables with `dbDelta` and verifies them; a failure shows on our screen, never as a fatal. No notice outside our screens (design-guidance 6).
 - **Upgrade:** versioned, idempotent migrations tested from each released version (STANDARDS §5.2).
 - **Deactivate:** stops the prune event; redirects nothing; keeps all data.
-- **Uninstall:** removes both tables, the options and the scheduled event, on every site of a network, unless "keep data" is ticked. Nothing is written outside the database, so nothing else remains.
+- **Uninstall:** removes both tables, the options, the transients and the scheduled events, on every site of a network (100 sites at a time). A site where "keep data" is ticked keeps its tables and options; only its events go. Nothing is written outside the database, so nothing else remains.
 
 ## 15. Open questions
 
