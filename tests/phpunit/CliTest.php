@@ -144,4 +144,96 @@ class CliTest extends WP_UnitTestCase {
 		$this->assertSame( 3, WP_CLI::$bars[0]->ticks );
 		$this->assertSame( 0, \Performant\Redirects\LogPruner::remaining() );
 	}
+
+	public function test_list_prints_rules_by_id_and_keeps_only_the_search_matches() {
+		RuleStore::add( array( 'source' => '/blog-a', 'target' => '/b1', 'kind' => 301 ) );
+		RuleStore::add( array( 'source' => '/shop', 'target' => '/b2', 'kind' => 301 ) );
+		RuleStore::add( array( 'source' => '/blog-c', 'target' => '/b3', 'kind' => 301 ) );
+
+		$this->assertSame( 0, $this->run_cli( 'list', array(), array( 'search' => 'blog', 'format' => 'json' ) ) );
+		list( $format, $rows ) = WP_CLI::$tables[0];
+		$this->assertSame( 'json', $format );
+		$this->assertSame( array( '/blog-a', '/blog-c' ), array_column( $rows, 'source' ) );
+		$this->assertLessThan( (int) $rows[1]['id'], (int) $rows[0]['id'], 'Rows come by id, oldest first.' );
+	}
+
+	public function test_list_count_format_passes_every_row_to_the_counter() {
+		RuleStore::add( array( 'source' => '/a', 'target' => '/b', 'kind' => 301 ) );
+		RuleStore::add( array( 'source' => '/c', 'target' => '/d', 'kind' => 301 ) );
+
+		$this->assertSame( 0, $this->run_cli( 'list', array(), array( 'format' => 'count' ) ) );
+		$this->assertSame( 'count', WP_CLI::$tables[0][0] );
+		$this->assertCount( 2, WP_CLI::$tables[0][1] );
+	}
+
+	public function test_export_writes_csv_to_stdout_and_to_a_file() {
+		RuleStore::add( array( 'source' => '/a', 'target' => '/b', 'kind' => 301 ) );
+
+		$this->assertSame( 0, $this->run_cli( 'export' ) );
+		$stdout = WP_CLI::$out;
+		$lines  = explode( "\n", trim( $stdout ) );
+		$this->assertSame( array( 'source', 'target', 'kind', 'match' ), str_getcsv( $lines[0] ) );
+		$this->assertSame( array( '/a', '/b', '301', 'exact' ), str_getcsv( $lines[1] ) );
+
+		WP_CLI::reset();
+		$file = wp_tempnam( 'csv' );
+		$this->assertSame( 0, $this->run_cli( 'export', array( $file ) ) );
+		$written = file_get_contents( $file ); // phpcs:ignore WordPress.WP.AlternativeFunctions
+		wp_delete_file( $file );
+		$this->assertSame( $stdout, $written );
+	}
+
+	private function add_log_rows_seen( int $count, int $days, string $tag ): void {
+		global $wpdb;
+		list( , $table ) = Lifecycle::table_names();
+		$seen            = gmdate( 'Y-m-d H:i:s', time() - $days * DAY_IN_SECONDS );
+		$values          = array();
+		for ( $i = 0; $i < $count; $i++ ) {
+			$path     = "/{$tag}-{$i}";
+			$values[] = $wpdb->prepare( '(%s, %s, 1, %s, %s)', sha1( $path ), $path, $seen, $seen );
+		}
+		$wpdb->query( "INSERT INTO {$table} (address_key, address, hits, first_seen, last_seen) VALUES " . implode( ',', $values ) ); // phpcs:ignore WordPress.DB
+	}
+
+	public function test_prune_deletes_old_rows_in_batches_and_keeps_new_ones() {
+		$this->add_log_rows_seen( 600, 40, 'old' );
+		$this->add_log_rows_seen( 10, 1, 'new' );
+
+		$this->assertSame( 0, $this->run_cli( 'prune' ) );
+		$this->assertSame( 10, \Performant\Redirects\LogPruner::remaining() );
+		$this->assertSame( 'Deleted 600 log row(s).', $this->last_message( 'success' ) );
+		$this->assertSame( 2, WP_CLI::$bars[0]->ticks, 'Two batches: 500, then 100.' );
+	}
+
+	public function test_add_410_stores_a_gone_rule_without_a_target() {
+		$this->assertSame( 0, $this->run_cli( 'add', array( '/gone' ), array( 'kind' => '410' ) ) );
+		$rules = RuleStore::all();
+		$this->assertCount( 1, $rules );
+		$this->assertSame( 410, $rules[0]['kind'] );
+		$this->assertSame( '', $rules[0]['target'] );
+	}
+
+	public function test_import_refuses_a_directory_or_missing_path_without_a_php_warning() {
+		$this->assertSame( 1, $this->run_cli( 'import', array( get_temp_dir() ) ) );
+		$this->assertStringContainsString( 'Cannot read', $this->last_message( 'error' ) );
+		$this->assertSame( 1, $this->run_cli( 'import', array( '/nonexistent/perfredir.csv' ) ) );
+		$this->assertStringContainsString( 'Cannot read', $this->last_message( 'error' ) );
+	}
+
+	public function test_export_and_import_name_a_missing_table() {
+		global $wpdb;
+		list( $rules ) = Lifecycle::table_names();
+		$file          = wp_tempnam( 'csv' );
+		file_put_contents( $file, "source,target,kind,match\n/a,/b,301,exact\n" ); // phpcs:ignore WordPress.WP.AlternativeFunctions
+		$wpdb->query( "DROP TABLE {$rules}" ); // phpcs:ignore WordPress.DB
+		try {
+			$this->assertSame( 1, $this->run_cli( 'export' ) );
+			$this->assertStringContainsString( 'Missing table', $this->last_message( 'error' ) );
+			$this->assertSame( 1, $this->run_cli( 'import', array( $file ) ) );
+			$this->assertStringContainsString( 'Missing table', $this->last_message( 'error' ) );
+		} finally {
+			Lifecycle::install_site();
+			wp_delete_file( $file );
+		}
+	}
 }

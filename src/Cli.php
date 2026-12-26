@@ -150,15 +150,19 @@ final class Cli {
 	 * @param array<string, mixed> $assoc_args Flags.
 	 */
 	public function import( $args, $assoc_args ): void {
-		$csv = is_readable( $args[0] ) ? (string) file_get_contents( $args[0] ) : null; // phpcs:ignore WordPress.WP.AlternativeFunctions
+		self::need_tables();
+		// A directory is readable, but file_get_contents() on it warns; only a regular file is read.
+		$csv = is_file( $args[0] ) && is_readable( $args[0] ) ? (string) file_get_contents( $args[0] ) : null; // phpcs:ignore WordPress.WP.AlternativeFunctions
 		if ( null === $csv ) {
-			WP_CLI::error( "The file {$args[0]} cannot be read." );
+			WP_CLI::error( "Cannot read {$args[0]}." );
 			return;
 		}
 		$replace = ! empty( $assoc_args['replace'] );
 		$report  = self::ok( CsvPorter::check( $csv, $replace, false ) );
 		$errors  = $report['errors'];
-		self::print_errors( $errors );
+		if ( array() !== $errors ) {
+			WP_CLI\Utils\format_items( 'table', $errors, array( 'line', 'reason' ) );
+		}
 		if ( ! empty( $assoc_args['dry-run'] ) ) {
 			WP_CLI::log( count( $report['valid'] ) . ' row(s) would import.' );
 			array() === $errors ? null : WP_CLI::halt( 1 );
@@ -191,6 +195,7 @@ final class Cli {
 	 * @param string[] $args Positional arguments.
 	 */
 	public function export( $args ): void {
+		self::need_tables();
 		$csv = CsvPorter::export();
 		if ( ! isset( $args[0] ) ) {
 			WP_CLI::out( $csv );
@@ -272,17 +277,6 @@ final class Cli {
 		$missing = Lifecycle::table_errors();
 		if ( array() !== $missing ) {
 			WP_CLI::error( 'Missing table: ' . implode( ', ', $missing ) . '. Deactivate and activate the plugin to create it.' );
-		}
-	}
-
-	/**
-	 * Show the rows an import refused.
-	 *
-	 * @param array<int, array{line: int, reason: string}> $errors Refused rows.
-	 */
-	private static function print_errors( array $errors ): void {
-		if ( array() !== $errors ) {
-			WP_CLI\Utils\format_items( 'table', $errors, array( 'line', 'reason' ) );
 		}
 	}
 

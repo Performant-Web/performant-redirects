@@ -43,6 +43,7 @@ A refused rule or a missing id exits with status 1.
 
 = 0.1.0 =
 * WP-CLI: list, add, delete, import, export, log, log clear and prune.
+* WP-CLI: import of a directory or missing file exits 1 with "Cannot read"; import and export name a missing table.
 * In development.
 * Tools → Redirects: the Rules tab with the list, add and edit form, delete and flatten.
 * Tools → Redirects: the 404 log tab, sorted by hits, with Redirect this, Ignore, Delete, bulk delete, Log full and Clear log with progress.
