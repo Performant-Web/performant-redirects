@@ -166,6 +166,20 @@ final class RulesTable extends WP_List_Table {
 	}
 
 	/**
+	 * The words for a rule's match.
+	 *
+	 * @param string $kind exact, wildcard or query.
+	 * @return string
+	 */
+	private static function match_label( string $kind ): string {
+		if ( 'query' === $kind ) {
+			return esc_html__( 'Exact, with query', 'performant-redirects' );
+		}
+
+		return 'wildcard' === $kind ? esc_html__( 'wildcard', 'performant-redirects' ) : esc_html__( 'exact', 'performant-redirects' );
+	}
+
+	/**
 	 * Any other column.
 	 *
 	 * @param array<string, mixed> $item        A rule.
@@ -178,7 +192,7 @@ final class RulesTable extends WP_List_Table {
 			case 'kind':
 				return 410 === (int) $item['kind'] ? esc_html__( '410 Gone', 'performant-redirects' ) : esc_html( (string) $item['kind'] );
 			case 'match':
-				return 'wildcard' === $item['match'] ? esc_html__( 'wildcard', 'performant-redirects' ) : esc_html__( 'exact', 'performant-redirects' );
+				return self::match_label( (string) $item['match'] );
 			case 'created':
 				return esc_html( (string) mysql2date( get_option( 'date_format' ), get_date_from_gmt( (string) $item['created'] ) ) );
 		}

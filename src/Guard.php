@@ -35,10 +35,11 @@ final class Guard {
 		if ( self::source_is_protected( $path, $wild ) ) {
 			return self::result( 'protected', array( $path ), __( 'WordPress needs this address, so it cannot be redirected.', 'performant-redirects' ) );
 		}
+		$stored    = self::stored_source( $rule, $path, $wild );
 		$candidate = array(
 			'id'     => 0,
-			'source' => $path,
-			'match'  => $wild ? 'wildcard' : 'exact',
+			'source' => $stored['source'],
+			'match'  => $stored['match'],
 			'target' => isset( $rule['target'] ) ? trim( (string) $rule['target'] ) : '',
 			'kind'   => isset( $rule['kind'] ) ? (int) $rule['kind'] : 301,
 		);
@@ -53,6 +54,30 @@ final class Guard {
 		}
 
 		return self::result( $run['status'], $run['chain'], self::message( $run['status'], $run['chain'] ) );
+	}
+
+	/**
+	 * The source and match a rule would be stored with, so a query rule is checked as itself.
+	 *
+	 * @param array<string, mixed> $rule The rule as typed.
+	 * @param string               $path The normalised path of its source.
+	 * @param bool                 $wild Whether the path is a wildcard.
+	 * @return array{source: string, match: string}
+	 */
+	private static function stored_source( array $rule, string $path, bool $wild ): array {
+		$plain = array(
+			'source' => $path,
+			'match'  => $wild ? 'wildcard' : 'exact',
+		);
+		if ( false === strpos( (string) ( $rule['source'] ?? '' ), '?' ) ) {
+			return $plain;
+		}
+		$valid = RuleStore::validate( $rule );
+
+		return is_wp_error( $valid ) || 'query' !== $valid['match'] ? $plain : array(
+			'source' => $valid['source'],
+			'match'  => 'query',
+		);
 	}
 
 	/**
@@ -201,7 +226,8 @@ final class Guard {
 	/**
 	 * The path a rule sends to, or null when it goes off the site or is a 410.
 	 *
-	 * A wildcard target is followed with its prefix: "/new/*" gives "/new".
+	 * A wildcard target is followed with its prefix: "/new/*" gives "/new". A target with ?name=value keeps
+	 * its encoded pairs, so it finds the query rule.
 	 *
 	 * @param array<string, mixed> $rule A rule row.
 	 * @return string|null
@@ -211,10 +237,17 @@ final class Guard {
 		if ( 410 === $rule['kind'] || '' === $target || Normalizer::is_other_host( $target ) ) {
 			return null;
 		}
-		$path = Normalizer::path( $target );
-		$star = strpos( $path, '*' );
+		$split = Normalizer::split( $target );
+		$path  = $split['path'];
+		$star  = strpos( $path, '*' );
 		if ( false !== $star ) {
 			$path = rtrim( substr( $path, 0, $star ), '/' );
+		} elseif ( '' !== $split['query'] ) {
+			// A target with ?name=value is followed as the query rule of that address.
+			$query = QueryKey::encode( $split['query'] );
+			if ( is_string( $query ) && '/' !== $path ) {
+				return $path . '?' . $query;
+			}
 		}
 
 		return '' === $path ? '/' : $path;

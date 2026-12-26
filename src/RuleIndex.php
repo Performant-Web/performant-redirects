@@ -59,6 +59,9 @@ final class RuleIndex {
 	 * @return string
 	 */
 	public static function key_of( array $rule ): string {
+		if ( 'query' === $rule['match'] ) {
+			return Matcher::key( 'query', $rule['source'] );
+		}
 		$wild = 'wildcard' === $rule['match'];
 
 		return Matcher::key( $wild ? 'wildcard' : 'exact', $wild ? Matcher::wildcard_prefix( $rule['source'] ) : $rule['source'] );
@@ -114,7 +117,8 @@ final class RuleIndex {
 	 */
 	public function find( string $path, ?int $ignore_id = null, ?array $extra = null ): ?array {
 		$extra_key = null === $extra ? null : self::key_of( $extra );
-		foreach ( Matcher::keys( $path ) as $key ) {
+		$keys      = false === strpos( $path, '?' ) ? Matcher::keys( $path ) : array( Matcher::key( 'query', $path ) );
+		foreach ( $keys as $key ) {
 			if ( isset( $this->by_key[ $key ] ) && $this->by_key[ $key ] !== $ignore_id ) {
 				return $this->rules[ $this->by_key[ $key ] ];
 			}

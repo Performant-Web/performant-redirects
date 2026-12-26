@@ -204,4 +204,9 @@ class RulesScreenTest extends WP_UnitTestCase {
 		$this->assertLessThanOrEqual( 12, $wpdb->num_queries - $before );
 		$this->assertStringContainsString( '/p10000', $html );
 	}
+
+	public function test_the_list_shows_exact_with_query_for_a_query_rule() {
+		$this->add( '/page?m=1', '/page' );
+		$this->assertStringContainsString( 'Exact, with query', $this->page() );
+	}
 }

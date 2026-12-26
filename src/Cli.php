@@ -56,7 +56,7 @@ final class Cli {
 	 * ## OPTIONS
 	 *
 	 * <source>
-	 * : A path or a full URL on this site; a path may end in /*.
+	 * : A path or a full URL on this site; a path may end in /*, or have ?name=value pairs (quote it).
 	 *
 	 * [<target>]
 	 * : Where it goes. Not needed for 410.

@@ -245,7 +245,7 @@ final class CsvPorter {
 		}
 		$match = isset( $cells[3] ) ? strtolower( $cells[3] ) : '';
 		if ( '' !== $match && $match !== $row['match'] ) {
-			return new WP_Error( 'perfredir_csv_match', __( 'The match column must be exact, or wildcard for a source ending in /*', 'performant-redirects' ) );
+			return new WP_Error( 'perfredir_csv_match', __( 'The match column must be exact, wildcard for a source ending in /*, or query for a source with ?name=value', 'performant-redirects' ) );
 		}
 
 		return $row;
