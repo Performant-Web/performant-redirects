@@ -6,7 +6,7 @@
 | Slug | `performant-redirects` (free on WordPress.org: yes, checked 2026-12-25; the plugin URL redirects to search) |
 | Status | approved 2026-12-25 |
 | Category | search-growth |
-| Last updated | 2026-12-25 |
+| Last updated | 2026-12-26 (v0.2 added) |
 | Minimum versions | WordPress 6.8, PHP 8.0 (factory `research/PRODUCTION_PROFILE.md`) |
 | Research | factory `research/performant-redirects.md` |
 | Prefix | `perfredir_` (options, hooks, table); REST `performant-redirects/v1`; namespace `Performant\Redirects`; constant `PERFORMANT_REDIRECTS_VERSION` |
@@ -65,10 +65,10 @@ Public facts, WordPress.org plugin API, checked 2026-12-25. Installs are buckete
 | Import and export (formats not checked) | v0.1: CSV | F6 |
 | WP-CLI (not checked) | v0.1 | F8 |
 | Wildcard and regular-expression matching (research: held back by WP 301 Redirects, not stated for Redirection) | Wildcard v0.1; regular expressions not in v0.1 (§7) | F2 |
-| Hit counts per rule (not checked) | later | §7 |
+| Hit counts per rule (not checked) | **v0.2** | F10 |
 | Redirect by login state, referrer, user agent, language, server (not checked) | not doing | §7 |
-| Automatic redirect when a post's address changes (not checked) | later | §7 |
-| Matching on a query string such as `?m=1` (a review title asks) | later | §7 |
+| Automatic redirect when a post's address changes (not checked) | **v0.2** | F12 |
+| Matching on a query string such as `?m=1` (a review title asks) | **v0.2** | F11 |
 
 ## 5. Search keywords
 
@@ -119,6 +119,20 @@ All of it free. The free tier does the basic job completely.
 | Hit counts per rule | no |
 | Matching on the query string | no |
 | Automatic redirect when a post's address changes | no |
+
+### v0.2 scope (second version)
+
+Written from the rows above marked later. All free. Each line is **v0.2**; v0.1 above is unchanged. Facts about other plugins are only those already in §4.
+
+| Capability | In v0.2 |
+| --- | --- |
+| **v0.2** Hit counts per rule: a count and a last-hit date on each rule, off by default (F10) | yes |
+| **v0.2** Matching on the query string: a rule whose source includes `?name=value` pairs (F11) | yes |
+| **v0.2** Automatic redirect when a published post's or page's address changes, off by default (F12) | yes |
+| **v0.2** Regular expressions | no: listed under "Decisions for Mike" in the v0.2 PR; the pattern list would add a second query to every 404 |
+| **v0.2** Redirect an address that WordPress would answer with a page (Design B above) | no: an autoloaded list breaks the +0 bytes gate; listed under "Decisions for Mike" |
+
+Why these three are safe: none sends data off the site, none adds a dependency, none stores a person's data (a count and a date on a rule the owner owns; a rule made from an address the owner changed). A request's query string is read to match but still never stored (Must never 7). Hit counts are the one new write on a redirect, so they are off by default and the write is a single statement (§10).
 
 **Regular expressions are not in v0.1.** A pattern runs on every 404; a badly written one can take seconds (catastrophic backtracking) and the cost lands on every bot request. Wildcards cover the common case (`/blog/*` to `/news/*`) with one indexed lookup. If added later, patterns need a length limit, a match-time limit and a test on save.
 
@@ -195,6 +209,38 @@ v0.1 takes A. A source that belongs to a live page is shown a warning on save: "
    - [ ] Given Broken Link Checker (or any plugin) links to `admin.php?page=performant-redirects&add_source=/old&add_target=/new`, when a signed-in administrator opens it, then the add form opens pre-filled and escaped, and nothing is saved until Save is pressed; with a user who lacks the capability, 403.
    - [ ] Given an SEO plugin's redirect module is active (detected; §15 item 2), then our screen shows one line, "Another plugin also redirects on this site (name)", and nothing else changes; given both have a rule for one address, the one that runs first wins and the other never runs.
 
+10. **F10 Hit counts (v0.2):** Settings → "Count how often each rule is used" (off by default). The Rules list gets two columns, "Used" and "Last used", sortable.
+   - [ ] Given the setting is off, when a rule redirects, then no write is made and the columns show "Not counting" (never a zero that looks like data).
+   - [ ] Given the setting is on and a rule redirects a `GET`, then that rule's count rises by 1 and its last used date is now, in one `UPDATE` statement (no read first, so two bots at once both count).
+   - [ ] Given a `HEAD` request, a 410 rule or a request refused by Must never 2, then no count changes for `HEAD` and the 410 counts like any other hit (a 410 is a use of the rule).
+   - [ ] Given a rule that has never been used while counting is on, then "Used" shows 0 and "Last used" shows "Never"; with a filter "Never used", the owner can find rules to remove.
+   - [ ] Given the owner edits a rule's target, then its count is kept; given the source changes, then the count resets to 0.
+   - [ ] Given "Reset counts" (Rules → bulk action, or `wp performant-redirects hits reset`), then all counts go to 0 in batches of at most 500 (CORE C5).
+   - [ ] Given CSV export, then counts are not exported (the header stays `source,target,kind,match`); import never sets a count.
+   - [ ] Given a user without `manage_options`, then the count columns and the reset route return 403 and no data.
+11. **F11 Query string matching (v0.2):** the source field accepts `?name=value` after the path, for example `/index.php?p=12` or `/page?m=1`; the match type shown is "Exact, with query".
+   - [ ] Given source `/page?m=1` → `/page`, when `/page?m=1` is requested, then the response is a redirect to `<home>/page`; given `/page` alone or `/page?m=2`, then it does not match this rule.
+   - [ ] Given the pairs are matched as a set, when the request is `/page?b=2&a=1` and the rule is `/page?a=1&b=2`, then it matches (order ignored; names and values compared after decoding; names case-sensitive, values case-sensitive).
+   - [ ] Given a request with extra pairs, `/page?m=1&utm_source=x`, then it matches `/page?m=1` and the extra pairs are dropped from the target (only a rule's own pairs are consumed).
+   - [ ] Given both an exact rule `/page` and a query rule `/page?m=1`, when `/page?m=1` is requested, then the query rule wins; when `/page` is requested, then the plain rule wins. A rule with more pairs beats one with fewer.
+   - [ ] Given the request's query string is matched, then it is never stored: the log row for the 404 still holds only the path (Must never 7), and the stored source of a rule is only what the owner typed.
+   - [ ] Given a source with more than 5 pairs, a name or value over 100 characters, a bare `?`, an empty name, or an array name such as `a[]=1`, when saved, then it is refused with the reason.
+   - [ ] Given a request with a query string, then the lookup adds one key to the existing `IN (…)` list (at most 13 keys, still one query) and none for a request with no query string.
+   - [ ] Given rule `/a?x=1` → `/b` and rule `/b` → `/a?x=1`, when the second is saved, then it is refused as a loop (F3 follows the query form).
+   - [ ] Given import with a query source, then it is checked like any row; given the export, then the source is written with its query and round-trips.
+   - [ ] Given a request whose query matches a rule but the path is a live page, then nothing happens (Design A applies; the F1 warning appears on save).
+12. **F12 Redirect when an address changes (v0.2):** Settings → "When a published post or page changes its address, add a redirect from the old address" (off by default). Rules made this way are labelled "Added automatically" in the list.
+   - [ ] Given the setting is on and a published page's slug changes from `/about` to `/about-us`, when the page is saved, then a 301 rule `/about` → `/about-us` exists, labelled automatic.
+   - [ ] Given a post's parent, date-based permalink or category base changes its address, then the same rule is made, from the address before the save to the address after it (read with `get_permalink` before and after, path only).
+   - [ ] Given a post that is a draft, pending, private or password-protected, or whose address did not change, or a trashed post, then no rule is made.
+   - [ ] Given the old address is protected (Must never 2), the front page, or the new rule would be a loop, then no rule is made and the Rules screen shows one line "1 address change was not redirected: <reason>" until dismissed. Nothing blocks the save of the post.
+   - [ ] Given a rule with that source already exists (by the owner or automatic), then it is kept and no new rule is made.
+   - [ ] Given an automatic rule whose source equals the post's new address (the owner changed it back), then that automatic rule is deleted so no loop forms; a rule the owner typed is never deleted.
+   - [ ] Given a post is trashed or deleted, then its automatic rules stay (the owner can delete them; Must never 5).
+   - [ ] Given the 10,000-rule cap is reached, then no rule is made and the screen says so with a link to the export.
+   - [ ] Given a front-end request, then the watcher is not registered (§10); given a save through the editor (a REST request), the classic editor (admin), quick edit or WP-CLI `wp post update`, then it runs.
+   - [ ] Given a user without `manage_options` saves a post (an editor), then the rule is still made (the editor changed the address; the setting is the owner's), and the Rules screen stays closed to the editor.
+
 ## 9. Design
 
 - **Components** (one class each):
@@ -245,6 +291,30 @@ v0.1 takes A. A source that belongs to a live page is shown a warning on save: "
 | `src/Companions` | F9 | administrator |
 | `src/Lifecycle`, `src/Privacy` | §14, F7 | administrator |
 
+- **v0.2 components** (one class each, continuing the list above; **v0.2**):
+  17. `QueryKey`: reads the query string of the request and of a rule's source, drops names it should not match, sorts the pairs, and builds the extra lookup key for F11. Used by `Normalizer` and `Matcher`; those two get one call each and no new rule.
+  18. `HitCounter`: the single `UPDATE … SET hits = hits + 1, last_hit = …` after a rule is applied, only if the setting is on; the reset in batches (F10).
+  19. `AddressWatcher`: remembers a post's address before a save and, after it, asks `Guard` and `RuleStore` to add the automatic rule (F12). Registered only where §10 says.
+- **v0.2 data** (**v0.2**). Two columns and one setting, no new table and nothing outside the database:
+
+| Setting / stored data | Where stored | Default | Removed on uninstall? |
+| --- | --- | --- | --- |
+| Rules: `hits` (int, default 0), `last_hit` (datetime, null), `origin` (`manual` or `auto`, default `manual`) | added to table `{prefix}perfredir_rules` by a versioned migration (`dbDelta`; existing rows keep their values and get the defaults) | 0, null, `manual` | yes, with the table |
+| Rules: `match` gains the value `query` (exact path plus query pairs; the `lookup_key` hashes the path and the sorted pairs) | the existing `match` column | none | yes, with the table |
+| Settings: count hits, redirect when an address changes | the existing option `perfredir_settings` (two more keys) | both off | yes, unless "keep data" |
+
+  Autoloaded data added: none. The schema version in `perfredir_db_version` rises by one; the migration is tested from the v0.1 schema (STANDARDS §5.2). **v0.2** adds nothing to uninstall: the tables and option it uses are the ones §14 already removes.
+- **v0.2 REST** (same rules as above): `GET /rules` accepts `orderby=hits|last_hit` and `origin`; `POST /rules/hits/reset` (batch; repeat until `next_offset` is null); settings use the existing settings route. Query rules and automatic rules use the existing rule routes.
+- **v0.2 hooks:** `AddressWatcher` hooks `post_updated` (before and after the save) and is registered only when `is_admin()` is true, the request path starts with the REST prefix, `WP_CLI` is defined, or cron is running; never on another front-end request. `HitCounter` adds no hook (it is called from `RequestHandler`). New developer filter `perfredir_watch_post( bool $watch, WP_Post $post )` and action `perfredir_auto_rule_added( array $rule )` (no personal data passed).
+- **v0.2 component → flows map:**
+
+| Component (path) | Flows (§8) | Roles |
+| --- | --- | --- |
+| `src/QueryKey` | F11 | visitor; administrator |
+| `src/HitCounter` | F10 | visitor (the write); administrator (the columns) |
+| `src/AddressWatcher` | F12 | editor, administrator, WP-CLI |
+| `src/Cli` (hits reset), `src/RulesScreen`, `src/RestApi` | F10, F11, F12 | administrator; editor (denied) |
+
 ## 10. Performance budget
 
 | Context | Budget | How measured |
@@ -254,6 +324,11 @@ v0.1 takes A. A source that belongs to a live page is shown a warning on save: "
 | A request that a rule redirects | 1 added query (the lookup), no write | a test counting queries |
 | 404 request, log full | no new row; existing rows still count up; ≤ 3 added queries, the same as an unmatched 404 (F5) | a test with 2,000 rows |
 | Rule lookup time on the large fixture (10,000 rules, 2,000 log rows) | recorded; judged nightly (row 109): the target is under 5 ms for the lookup | nightly large-fixture run |
+| **v0.2** Front-end page that loads normally, with the v0.2 settings on | still +0 queries, 0 bytes of our output, 0 bytes autoloaded, only the same two hook registrations; `AddressWatcher` is not registered | a test counting hooks and queries on a front-end request |
+| **v0.2** A request answered 404 with a query string, no rule matches | still ≤ 3 added queries; the one lookup has at most 13 keys | query-count test |
+| **v0.2** A request that a rule redirects, counting on | 2 added queries: the lookup and one `UPDATE` (none when counting is off, none for `HEAD`) | query-count test |
+| **v0.2** Saving a post with the watcher on | ≤ 3 added queries, on admin or REST only (a lookup, a guard check, one insert) | query-count test on a post save |
+| **v0.2** Hit reset | batches of ≤ 500 rows, ≤ 20 seconds each | job test |
 | Our admin screens | ≤ 12 queries per screen on the large fixture; the log and rule lists paginate at 50 | QUALITY.md §5 |
 | Background work | prune and clear in batches of ≤ 500 rows, ≤ 20 seconds each (STANDARDS §4.4); import batches of 500 | job test |
 
@@ -286,8 +361,15 @@ v0.1 takes A. A source that belongs to a live page is shown a warning on save: "
 | §13 | integration | the plugin makes no outside request on a page, a cron run or any admin action (STANDARDS §9.1) |
 | §14 | upgrade + uninstall test | leftover scan finds nothing after uninstall; "keep data" keeps both tables |
 | Multisite | integration on multisite | each site has its own rules and log; a new site gets tables; a deleted site loses them |
+| **v0.2** F10 | integration, `HitCounterTest` | off: no write; on: count +1 in one statement; HEAD not counted; reset in batches; counts not exported; 403 for others |
+| **v0.2** F11, P5 | unit, `QueryKeyTest`, `MatcherTest` | order ignored, extra pairs dropped, more pairs wins, over-limit sources refused, no query string stored in the log |
+| **v0.2** F11, F3 | unit, `GuardTest` | a loop through query rules refused; import and export round trip |
+| **v0.2** F12 | integration, `AddressWatcherTest` | slug, parent and permalink-structure changes make a rule; drafts, unchanged addresses, protected addresses, duplicates and the cap do not; changing back removes only an automatic rule |
+| **v0.2** Must never 1, §10 | integration, `QueryBudgetTest` | the watcher is not registered on the front end; counting adds one write only on a redirect |
+| **v0.2** Upgrade | upgrade test | the migration from the v0.1 schema keeps every rule and adds the columns with their defaults |
+| **v0.2** Multisite | integration on multisite | counts and automatic rules belong to their own site |
 
-Edge cases to test: empty log; empty rule list; a source with a space, a plus sign, an ampersand or a trailing dot; a very long path (over 255 characters is stored cut, and the cut address is never redirected from); a target with its own query string; a rule whose source is later made a page; a request with a referrer that is not a URL; WPML-style `/fr/old`; a rule list of 10,000; concurrency of two bots hitting one new address (upsert is atomic); the user with `edit_posts` but not `manage_options`.
+Edge cases to test: empty log; empty rule list; a source with a space, a plus sign, an ampersand or a trailing dot; a very long path (over 255 characters is stored cut, and the cut address is never redirected from); a target with its own query string; a rule whose source is later made a page; a request with a referrer that is not a URL; WPML-style `/fr/old`; a rule list of 10,000; concurrency of two bots hitting one new address (upsert is atomic); the user with `edit_posts` but not `manage_options`. **v0.2:** a query string with `+`, `%20`, an empty value (`?a=`) or a repeated name (`?a=1&a=2`); a count under two requests at once; a post whose address changes twice in one request; a page moved under a parent that is later deleted.
 
 ## 13. Privacy, security and outside connections
 
@@ -310,6 +392,9 @@ Edge cases to test: empty log; empty rule list; a source with a space, a plus si
 3. **Measure the numbers (developer):** the 2,000-row log cap, the 10,000-rule cap and the 5 ms lookup target are starting values; confirm them on the large fixture and record the result in the first PR. Change a number only with the measurement.
 4. **Referrer host with an IP address or a very long host (developer):** store as received, cut at 191 characters; confirm that nothing identifying remains.
 5. **Which hook the 410 page uses (developer):** confirm that WordPress and the major themes keep status 410 when they render the not-found template; if a theme resets it, send the header again at the last moment.
+6. **v0.2: the `match` column (developer):** confirm the column is a string, so the value `query` needs no schema change; if it is a fixed set, say so in the first v0.2 PR.
+7. **v0.2: detecting a REST or CLI save early enough (developer):** confirm that the REST prefix test on the request path is reliable on a site with plain permalinks (`?rest_route=`), and that nothing else on the front end gets the watcher.
+8. **v0.2: repeated names in a query (developer):** decide from a test whether `?a=1&a=2` is matched as the pair list `[1, 2]` or refused on save; refuse if matching cannot be stated in one sentence.
 
 ## 16. Sources
 
