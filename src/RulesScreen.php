@@ -80,6 +80,10 @@ final class RulesScreen {
 		if ( 'POST' !== ( isset( $_SERVER['REQUEST_METHOD'] ) ? sanitize_text_field( wp_unslash( $_SERVER['REQUEST_METHOD'] ) ) : '' ) ) {
 			return;
 		}
+		if ( LogScreen::is_current() ) {
+			LogScreen::handle_do();
+			return;
+		}
 		self::require_admin();
 		check_admin_referer( self::NONCE, 'perfredir_nonce' );
 		// phpcs:ignore WordPress.Security.NonceVerification.Missing -- Checked just above.

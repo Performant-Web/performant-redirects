@@ -31,4 +31,27 @@ test.describe( '404 log tab', () => {
 		await rule.getByRole( 'button', { name: 'Delete' } ).click();
 		await expect( page.locator( '.notice-success' ) ).toContainText( 'deleted' );
 	} );
+
+	test( 'row Ignore, row Delete and bulk Delete take effect', async ( { admin, page, request } ) => {
+		const stamp = Date.now();
+		const paths = [ 'a', 'b', 'c' ].map( ( n ) => `/perfredir-log-act-${ n }-${ stamp }` );
+		for ( const path of paths ) {
+			expect( ( await request.get( path, { maxRedirects: 0 } ) ).status() ).toBe( 404 );
+		}
+		const rowOf = ( path: string ) => page.locator( 'tbody tr', { hasText: path } );
+		await admin.visitAdminPage( 'tools.php', 'page=performant-redirects&tab=log' );
+
+		await rowOf( paths[ 0 ] ).hover();
+		await rowOf( paths[ 0 ] ).getByRole( 'button', { name: 'Ignore' } ).click();
+		await expect( rowOf( paths[ 0 ] ) ).toHaveCount( 0 );
+
+		await rowOf( paths[ 1 ] ).hover();
+		await rowOf( paths[ 1 ] ).getByRole( 'button', { name: 'Delete' } ).click();
+		await expect( rowOf( paths[ 1 ] ) ).toHaveCount( 0 );
+
+		await rowOf( paths[ 2 ] ).locator( 'input[type=checkbox]' ).check();
+		await page.locator( '#bulk-action-selector-top' ).selectOption( 'delete' );
+		await page.locator( '#doaction' ).click();
+		await expect( rowOf( paths[ 2 ] ) ).toHaveCount( 0 );
+	} );
 } );
