@@ -122,6 +122,38 @@ class LogPrunerTest extends WP_UnitTestCase {
 		LogPruner::clear_step();
 
 		$this->assertSame( 5, LogPruner::remaining() );
+		$this->assertTrue( LogPruner::is_clearing(), 'The clear must be scheduled again, or it stops with rows left.' );
+
+		LogPruner::clear_step();
+
+		$this->assertSame( 1, $this->count_scheduled( LogPruner::CLEAR_HOOK ), 'Never two clear events at once.' );
+	}
+
+	public function test_a_clear_held_back_by_the_lock_runs_to_the_end_once_released() {
+		$this->add_rows( 1200, 1, 'row' );
+		set_transient( 'perfredir_prune_lock', time(), 60 );
+		LogPruner::clear_step();
+		delete_transient( 'perfredir_prune_lock' );
+
+		LogPruner::clear_step();
+		LogPruner::clear_step();
+		LogPruner::clear_step();
+
+		$this->assertSame( 0, LogPruner::remaining() );
+		$this->assertFalse( LogPruner::is_clearing() );
+	}
+
+	/**
+	 * Number of cron events for a hook.
+	 *
+	 * @param string $hook Hook name.
+	 */
+	private function count_scheduled( string $hook ): int {
+		$count = 0;
+		foreach ( _get_cron_array() as $events ) {
+			$count += isset( $events[ $hook ] ) ? count( $events[ $hook ] ) : 0;
+		}
+		return $count;
 	}
 
 	public function test_missing_table_unschedules_and_does_nothing() {
