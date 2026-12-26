@@ -140,5 +140,37 @@ final class SettingsTab {
 		echo '</table>';
 		submit_button( __( 'Save settings', 'performant-redirects' ) );
 		echo '</form>';
+		self::render_diagnostics();
+	}
+
+	/**
+	 * The diagnostics as plain text: our section of Site Health → Info, plus one line for the environment.
+	 */
+	public static function diagnostics_text(): string {
+		global $wpdb;
+
+		$lines = array();
+		foreach ( Lifecycle::diagnostics() as $label => $value ) {
+			$lines[] = $label . ': ' . $value;
+		}
+		$server  = isset( $_SERVER['SERVER_SOFTWARE'] ) ? sanitize_text_field( wp_unslash( $_SERVER['SERVER_SOFTWARE'] ) ) : '';
+		$lines[] = sprintf( 'WordPress %s, PHP %s, database %s, web server %s', get_bloginfo( 'version' ), PHP_VERSION, $wpdb->db_version(), '' === $server ? 'unknown' : $server );
+		$parts   = wp_parse_url( home_url() );
+		$lines[] = 'Site: ' . ( $parts['scheme'] ?? '' ) . '://' . ( $parts['host'] ?? '' );
+
+		return implode( "\n", $lines );
+	}
+
+	/**
+	 * The "Copy diagnostics" box. The text is selected on focus, so it works without JavaScript.
+	 */
+	private static function render_diagnostics(): void {
+		echo '<h2>' . esc_html__( 'Copy diagnostics', 'performant-redirects' ) . '</h2>';
+		echo '<p>' . esc_html__( 'Paste this into a support request. It holds versions, counts and settings, never your addresses.', 'performant-redirects' ) . '</p>';
+		echo '<p><label for="perfredir-diagnostics" class="screen-reader-text">' . esc_html__( 'Diagnostics', 'performant-redirects' ) . '</label>';
+		echo '<textarea id="perfredir-diagnostics" readonly rows="14" class="large-text code" onfocus="this.select()">' . esc_textarea( self::diagnostics_text() ) . '</textarea></p>';
+		echo '<p><button type="button" class="button" id="perfredir-copy">' . esc_html__( 'Copy', 'performant-redirects' ) . '</button> <span id="perfredir-copied" aria-live="polite"></span></p>';
+		$done = wp_json_encode( __( 'Copied.', 'performant-redirects' ) );
+		echo '<script>document.getElementById("perfredir-copy").addEventListener("click",function(){var t=document.getElementById("perfredir-diagnostics");t.select();if(navigator.clipboard){navigator.clipboard.writeText(t.value);}else{document.execCommand("copy");}document.getElementById("perfredir-copied").textContent=' . $done . ';});</script>'; // phpcs:ignore WordPress.Security.EscapeOutput -- A JSON-encoded string.
 	}
 }

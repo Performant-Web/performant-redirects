@@ -44,6 +44,9 @@ final class Lifecycle {
 	 */
 	public static function register(): void {
 		add_action( 'admin_init', array( self::class, 'maybe_upgrade_on_our_screen' ) );
+		if ( is_admin() ) {
+			add_filter( 'debug_information', array( self::class, 'debug_information' ) );
+		}
 		add_action( 'wp_initialize_site', array( self::class, 'initialize_site' ), 900 );
 		add_action( 'wp_uninitialize_site', array( self::class, 'uninitialize_site' ), 900 );
 	}
@@ -104,6 +107,129 @@ final class Lifecycle {
 		if ( array() === self::table_errors() ) {
 			update_option( self::VERSION_OPTION, self::DB_VERSION, false );
 		}
+	}
+
+	/**
+	 * Site Health → Info: our section (CORE C8). Counts and states only; nothing personal.
+	 *
+	 * @param array<string, mixed> $info The Info sections.
+	 * @return array<string, mixed>
+	 */
+	public static function debug_information( $info ): array {
+		$info   = (array) $info;
+		$fields = array();
+		foreach ( self::diagnostics() as $label => $value ) {
+			$fields[ sanitize_key( $label ) ] = array(
+				'label'   => $label,
+				'value'   => $value,
+				'private' => false,
+			);
+		}
+		$info['performant-redirects'] = array(
+			'label'  => __( 'Performant Redirects', 'performant-redirects' ),
+			'fields' => $fields,
+		);
+
+		return $info;
+	}
+
+	/**
+	 * Label => value for the diagnostics block. Computed when asked, at most 5 queries.
+	 *
+	 * @return array<string, string>
+	 */
+	public static function diagnostics(): array {
+		wp_prime_option_caches( array( self::VERSION_OPTION, 'perfredir_settings', 'perfredir_log_rows' ) );
+		$missing  = self::table_errors();
+		$settings = NotFoundLog::settings();
+		$saved    = get_option( 'perfredir_settings', array() );
+		$keep     = is_array( $saved ) && ! empty( $saved['keep_data'] );
+		$off      = defined( 'PERFORMANT_REDIRECTS_DISABLE' ) && PERFORMANT_REDIRECTS_DISABLE;
+		$rows     = (int) get_option( 'perfredir_log_rows', 0 );
+		$full     = NotFoundLog::MAX_ROWS <= $rows;
+		$next     = wp_next_scheduled( self::PRUNE_HOOK );
+		$others   = Companions::others();
+		$yes_no   = static function ( bool $flag ): string {
+			return $flag ? __( 'Yes', 'performant-redirects' ) : __( 'No', 'performant-redirects' );
+		};
+
+		// phpcs:disable Generic.Formatting.MultipleStatementAlignment, WordPress.Arrays.MultipleStatementAlignment -- A long label => value list.
+		$out = array(
+			__( 'Plugin version', 'performant-redirects' ) => PERFREDIR_VERSION,
+			__( 'Schema version', 'performant-redirects' ) => (string) get_option( self::VERSION_OPTION, '0' ),
+			/* translators: %s: table names. */
+			__( 'Tables', 'performant-redirects' )         => array() === $missing ? __( 'OK', 'performant-redirects' ) : sprintf( __( 'Missing: %s', 'performant-redirects' ), implode( ', ', $missing ) ),
+			__( 'Switched off by wp-config.php', 'performant-redirects' ) => $yes_no( $off ),
+		);
+		$out = array_merge( $out, self::rule_fields( $missing ) );
+		/* translators: 1: rows in the log, 2: most rows. */
+		$out[ __( '404 log', 'performant-redirects' ) ]         = sprintf( __( '%1$s of %2$s', 'performant-redirects' ), number_format_i18n( $rows ), number_format_i18n( NotFoundLog::MAX_ROWS ) );
+		$out[ __( 'Log full', 'performant-redirects' ) ]        = $yes_no( $full );
+		$out[ __( 'Keep log for (days)', 'performant-redirects' ) ] = (string) (int) $settings['retention'];
+		$out[ __( 'Ignore list items', 'performant-redirects' ) ]   = (string) ( count( (array) $settings['ignored_extensions'] ) + count( (array) $settings['ignored_paths'] ) );
+		$out[ __( 'Next prune run (UTC)', 'performant-redirects' ) ] = $next ? gmdate( 'Y-m-d H:i', $next ) : __( 'Not scheduled', 'performant-redirects' );
+		$out[ __( 'Clear in progress', 'performant-redirects' ) ]    = $yes_no( LogPruner::is_clearing() );
+		$out[ __( 'Other redirect modules', 'performant-redirects' ) ] = array() === $others ? __( 'None detected', 'performant-redirects' ) : implode( ', ', $others );
+		$out[ __( 'Keep data on uninstall', 'performant-redirects' ) ] = $yes_no( $keep );
+
+		// phpcs:enable
+
+		$problems = array();
+		if ( $off ) {
+			$problems[] = __( 'All rules are switched off by wp-config.php. Remove PERFORMANT_REDIRECTS_DISABLE to turn them on.', 'performant-redirects' );
+		}
+		if ( array() !== $missing ) {
+			$problems[] = __( 'A table is missing. Deactivate and activate the plugin to create it again.', 'performant-redirects' );
+		}
+		if ( $full ) {
+			$problems[] = __( 'Log full: new addresses are not recorded.', 'performant-redirects' );
+		}
+		$out[ __( 'Problems', 'performant-redirects' ) ] = array() === $problems ? __( 'None', 'performant-redirects' ) : implode( ' ', $problems );
+
+		return $out;
+	}
+
+	/**
+	 * The rule counts: total, by kind, by match, and in a chain. Skipped when a table is missing.
+	 *
+	 * @param string[] $missing Missing tables.
+	 * @return array<string, string>
+	 */
+	private static function rule_fields( array $missing ): array {
+		global $wpdb;
+
+		list( $table ) = self::table_names();
+		$kinds         = array_fill_keys( RuleStore::KINDS, 0 );
+		$matches       = array(
+			'exact'    => 0,
+			'wildcard' => 0,
+		);
+		$chains        = 0;
+		if ( ! in_array( $table, $missing, true ) ) {
+			$rows = $wpdb->get_results( "SELECT kind, `match`, COUNT(*) AS n FROM {$table} GROUP BY kind, `match`", ARRAY_A ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Our own table, on the Info and Settings screens only.
+			foreach ( (array) $rows as $row ) {
+				$kinds[ (int) $row['kind'] ]       = ( $kinds[ (int) $row['kind'] ] ?? 0 ) + (int) $row['n'];
+				$matches[ (string) $row['match'] ] = ( $matches[ (string) $row['match'] ] ?? 0 ) + (int) $row['n'];
+			}
+			$chains = array_sum( $matches ) > 0 ? count( Guard::chains( true ) ) : 0;
+		}
+		$by_kind = array();
+		foreach ( $kinds as $kind => $n ) {
+			$by_kind[] = $kind . ': ' . $n;
+		}
+		$by_match = array();
+		foreach ( $matches as $name => $n ) {
+			$by_match[] = $name . ': ' . $n;
+		}
+
+		// phpcs:disable WordPress.Arrays.MultipleStatementAlignment -- Labels of different length.
+		return array(
+			__( 'Rules', 'performant-redirects' )            => sprintf( '%d of %d', array_sum( $matches ), RuleStore::MAX_RULES ),
+			__( 'Rules by kind', 'performant-redirects' )    => implode( ', ', $by_kind ),
+			__( 'Rules by match', 'performant-redirects' )   => implode( ', ', $by_match ),
+			__( 'Rules in a chain', 'performant-redirects' ) => (string) $chains,
+		);
+		// phpcs:enable
 	}
 
 	/**
