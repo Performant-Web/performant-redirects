@@ -142,6 +142,14 @@ class DiagnosticsTest extends WP_UnitTestCase {
 		$this->assertStringContainsString( 'switched off by wp-config.php', $values['Problems'] );
 	}
 
+	public function test_hit_counting_shows_on_or_off(): void {
+		update_option( 'perfredir_settings', array( 'count_hits' => false ), false );
+		$this->assertSame( 'Off', wp_list_pluck( $this->section(), 'value', 'label' )['Hit counting'] );
+		update_option( 'perfredir_settings', array( 'count_hits' => true ), false );
+		$this->assertSame( 'On', wp_list_pluck( $this->section(), 'value', 'label' )['Hit counting'] );
+		$this->assertStringContainsString( 'Hit counting: On', SettingsTab::diagnostics_text() );
+	}
+
 	public function test_the_settings_tab_holds_the_same_lines(): void {
 		$this->seed();
 		ob_start();

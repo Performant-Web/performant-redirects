@@ -45,6 +45,7 @@ A refused rule or a missing id exits with status 1.
 * In development.
 * Upgrade: the rules table gains hit count, last hit and origin columns (schema version 2); existing rules keep their values.
 * New setting, off by default: when a published post or page changes its address, add a 301 from the old address. It runs only where posts are saved (admin, REST, WP-CLI, cron), never on a visitor's page. Changes it could not redirect (a protected address, the front page, a loop, the rule cap) are kept, at most 20, for the Rules screen.
+* New setting, off by default: "Count how often each rule is used". With it on, each redirected GET (a 410 included, HEAD not) adds one to the rule's count and sets its last use, in one database write; with it off nothing is written. Changing a rule's source starts its count again; changing its target keeps it. Copy diagnostics shows "Hit counting: On/Off".
 * Rules made automatically are labelled "Added automatically", and the Rules screen can show only those. Editing one makes it yours, so changing its address back never deletes it. The Rules screen shows one line for each change that was not redirected, until you dismiss it.
 
 = 0.1.0 =

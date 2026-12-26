@@ -111,6 +111,7 @@ final class Diagnostics {
 			__( 'Clear in progress', 'performant-redirects' )            => self::yes_no( LogPruner::is_clearing() ),
 			__( 'Other redirect modules', 'performant-redirects' )       => array() === $others ? __( 'None detected', 'performant-redirects' ) : implode( ', ', $others ),
 			__( 'Keep data on uninstall', 'performant-redirects' )       => self::yes_no( $keep ),
+			__( 'Hit counting', 'performant-redirects' )                 => HitCounter::is_on() ? __( 'On', 'performant-redirects' ) : __( 'Off', 'performant-redirects' ),
 		);
 		// phpcs:enable
 	}

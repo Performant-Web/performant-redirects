@@ -68,6 +68,7 @@ final class SettingsTab {
 		$new['ignored_paths']      = $list['paths'];
 		$new['keep_data']          = ! empty( $post['keep_data'] );
 		$new['redirect_on_change'] = ! empty( $post['redirect_on_change'] );
+		$new['count_hits']         = ! empty( $post['count_hits'] );
 		update_option( 'perfredir_settings', $new, false );
 	}
 
@@ -139,6 +140,7 @@ final class SettingsTab {
 		echo '<tr><th><label for="perfredir-ignored">' . esc_html__( "Don't log these", 'performant-redirects' ) . '</label></th><td><textarea id="perfredir-ignored" name="ignored" rows="8" class="large-text code">' . esc_textarea( implode( "\n", $lines ) ) . '</textarea>';
 		echo '<p class="description">' . esc_html__( 'One per line: an extension like .jpg, a path like /favicon.ico, or a path ending in *. Empty means nothing is ignored.', 'performant-redirects' ) . '</p></td></tr>';
 		echo '<tr><th>' . esc_html__( 'Changed addresses', 'performant-redirects' ) . '</th><td><label><input type="checkbox" name="redirect_on_change" value="1"' . checked( $watch, true, false ) . ' /> ' . esc_html__( 'When a published post or page changes its address, add a redirect from the old address', 'performant-redirects' ) . '</label></td></tr>';
+		echo '<tr><th>' . esc_html__( 'Hit counts', 'performant-redirects' ) . '</th><td><label><input type="checkbox" name="count_hits" value="1"' . checked( HitCounter::is_on(), true, false ) . ' /> ' . esc_html__( 'Count how often each rule is used', 'performant-redirects' ) . '</label></td></tr>';
 		echo '<tr><th>' . esc_html__( 'When the plugin is deleted', 'performant-redirects' ) . '</th><td><label><input type="checkbox" name="keep_data" value="1"' . checked( $keep, true, false ) . ' /> ' . esc_html__( 'Keep redirects and the log when the plugin is deleted', 'performant-redirects' ) . '</label></td></tr>';
 		echo '</table>';
 		submit_button( __( 'Save settings', 'performant-redirects' ) );
