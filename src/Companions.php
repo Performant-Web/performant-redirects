@@ -12,8 +12,9 @@ namespace Performant\Redirects;
  * No database read, no outside request. Only called from our own screen.
  *
  * Left out because their redirect module cannot be told from code or a documented constant:
- * WP 301 Redirects, 404 to 301, Rank Math's Redirections module, SEOPress Pro's redirections
- * and All in One SEO's redirects add-on (each is switched on in a setting we would have to read).
+ * WP 301 Redirects, 404 to 301, Rank Math's Redirections module, SEOPress Pro's redirections,
+ * All in One SEO's redirects add-on and Yoast SEO Premium (WPSEO_PREMIUM_VERSION is defined
+ * whether or not its redirect module is on). Each is switched on in a setting we would have to read.
  */
 final class Companions {
 
@@ -26,10 +27,12 @@ final class Companions {
 	 * @var array<string, array{0: string, 1: string}>
 	 */
 	private const KNOWN = array(
+		// Unverified in the sandbox: checked by the release gate's conflict suite (QUALITY §9).
 		'Redirection'           => array( 'constant', 'REDIRECTION_VERSION' ),
+		// Unverified in the sandbox: checked by the release gate's conflict suite (QUALITY §9).
 		'Safe Redirect Manager' => array( 'class', 'SRM_Safe_Redirect_Manager' ),
+		// Unverified in the sandbox: checked by the release gate's conflict suite (QUALITY §9).
 		'Simple 301 Redirects'  => array( 'class', 'Simple301Redirects' ),
-		'Yoast SEO Premium'     => array( 'constant', 'WPSEO_PREMIUM_VERSION' ),
 	);
 
 	/**

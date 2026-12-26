@@ -55,6 +55,15 @@ class CompanionsTest extends WP_UnitTestCase {
 		$this->assertStringContainsString( 'Another plugin also redirects on this site (Stub Redirects)', $this->page() );
 	}
 
+	public function test_a_defined_constant_is_named_and_the_line_shows() {
+		if ( ! defined( 'PERFREDIR_TEST_COMPANION_VERSION' ) ) {
+			define( 'PERFREDIR_TEST_COMPANION_VERSION', '1.0' );
+		}
+		Companions::$known_override = array( 'Stub Constant Redirects' => array( 'constant', 'PERFREDIR_TEST_COMPANION_VERSION' ) );
+		$this->assertSame( array( 'Stub Constant Redirects' ), Companions::others() );
+		$this->assertStringContainsString( 'Another plugin also redirects on this site (Stub Constant Redirects)', $this->page() );
+	}
+
 	public function test_no_symbol_no_line() {
 		Companions::$known_override = array( 'Stub Redirects' => array( 'constant', 'PERFREDIR_NO_SUCH_CONSTANT' ) );
 		$this->assertSame( array(), Companions::others() );
