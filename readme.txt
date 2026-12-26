@@ -42,6 +42,8 @@ A refused rule or a missing id exits with status 1.
 == Changelog ==
 
 = 0.1.0 =
+* Uninstall removes the tables, settings and scheduled events on every site of a network, unless "Keep redirects and the log when the plugin is deleted" is ticked.
+* Privacy: suggested privacy-policy text saying what the 404 log keeps and for how long.
 * WP-CLI: list, add, delete, import, export, log, log clear and prune.
 * WP-CLI: import of a directory or missing file exits 1 with "Cannot read"; import and export name a missing table.
 * Settings: an ignore path such as /tmp/* keeps its slash when saved.

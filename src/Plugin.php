@@ -36,6 +36,7 @@ final class Plugin {
 		LogScreen::register();
 		ToolsTab::register();
 		SettingsTab::register();
+		Privacy::register();
 
 		if ( defined( 'WP_CLI' ) && WP_CLI ) {
 			\WP_CLI::add_command( 'performant-redirects', Cli::class );
