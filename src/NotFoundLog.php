@@ -22,10 +22,14 @@ final class NotFoundLog {
 	public const MAX_ROWS = 2000;
 
 	/**
-	 * Longest stored address, and longest stored referrer host.
+	 * Longest stored address.
 	 */
-	private const ADDRESS_LENGTH = 255;
-	private const HOST_LENGTH    = 191;
+	public const ADDRESS_LENGTH = 255;
+
+	/**
+	 * Longest stored referrer host.
+	 */
+	private const HOST_LENGTH = 191;
 
 	/**
 	 * Hook name of the daily clean-up (the job is LogPruner's).
@@ -124,6 +128,27 @@ final class NotFoundLog {
 			return null;
 		}
 		return mb_substr( $host, 0, self::HOST_LENGTH );
+	}
+
+	/**
+	 * Whether a stored address is cut: one of exactly the stored length may be the start of a longer one.
+	 *
+	 * @param string $address A stored address.
+	 */
+	public static function is_cut( string $address ): bool {
+		return mb_strlen( $address ) >= self::ADDRESS_LENGTH;
+	}
+
+	/**
+	 * Whether a log row holds a cut address.
+	 *
+	 * @param int $id A log row id.
+	 */
+	public static function row_is_cut( int $id ): bool {
+		global $wpdb;
+		list( , $table ) = Lifecycle::table_names();
+		$address         = $wpdb->get_var( $wpdb->prepare( "SELECT address FROM {$table} WHERE id = %d", $id ) ); // phpcs:ignore WordPress.DB, WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Our own table.
+		return is_string( $address ) && self::is_cut( $address );
 	}
 
 	/**
