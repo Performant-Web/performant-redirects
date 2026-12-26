@@ -94,6 +94,8 @@ final class RestApi {
 				'permission_callback' => $can,
 			)
 		);
+		RestApiLog::routes( $can );
+		RestApiImport::routes( $can );
 	}
 
 	/**
@@ -343,7 +345,7 @@ final class RestApi {
 	 * @param WP_Error $error An error from RuleStore or Guard.
 	 * @return WP_Error
 	 */
-	private static function error( WP_Error $error ): WP_Error {
+	public static function error( WP_Error $error ): WP_Error {
 		$code   = $error->get_error_code();
 		$data   = $error->get_error_data();
 		$data   = is_array( $data ) ? $data : array();

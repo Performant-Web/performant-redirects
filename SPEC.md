@@ -210,7 +210,7 @@ v0.1 takes A. A source that belongs to a live page is shown a warning on save: "
   10. `CsvPorter`: export, import check, batched import.
   11. `RulesScreen`: list table, add and edit form, settings, Tools tab (CORE C3).
   12. `LogScreen`: the 404 table and its actions.
-  13. `RestApi`: the routes (CORE C4).
+  13. `RestApi`: the routes (CORE C4). The log routes live in `RestApiLog` and the import and export routes in `RestApiImport`, registered by `RestApi` (the file stays under 300 lines).
   14. `Cli`: the WP-CLI commands.
   15. `Companions`: detect another redirect module; the pre-fill address.
   16. `Lifecycle` and `Privacy`: create and verify the table, migrations, uninstall, privacy-policy text (CORE C12, C13).
@@ -228,7 +228,7 @@ v0.1 takes A. A source that belongs to a live page is shown a warning on save: "
 | Prune job | one scheduled event, daily | on while the log has rows | yes |
 
   Autoloaded data added: none (STANDARDS §4.3).
-- **REST** (`performant-redirects/v1`; all `manage_options` and a REST nonce): `GET/POST /rules`, `PUT/DELETE /rules/{id}`, `POST /rules/{id}/flatten` (point a chain to its end), `GET /log`, `DELETE /log` and `DELETE /log/{id}`, `POST /log/{id}/ignore`, `POST /import/check`, `POST /import`, `GET /export`. Responses use CORE C4's error shape.
+- **REST** (`performant-redirects/v1`; all `manage_options` and a REST nonce): `GET/POST /rules`, `PUT/DELETE /rules/{id}`, `POST /rules/{id}/flatten` (point a chain to its end), `GET /log`, `DELETE /log` and `DELETE /log/{id}`, `POST /log/{id}/ignore`, `POST /import/check`, `POST /import` (the next 500 checked rows, by token; repeat until `next_offset` is null), `DELETE /import/{token}` (cancel), `GET /export`. Responses use CORE C4's error shape.
 - **Developer hooks:** filter `perfredir_is_protected_path( bool $protected, string $path )`; filter `perfredir_log_enabled( bool )`; filter `perfredir_ignore_path( bool, string $path )`; action `perfredir_rule_matched( array $rule, string $path )` (no personal data passed).
 - **Admin UI:** one submenu under Tools, "Redirects", with tabs Rules, 404 log, Tools (import, export), Settings. Native list tables (50 per page). Empty states: Rules ("No redirects yet. Add one, or import a CSV."), log (F4). Error states show the cause and fix. A short note names the page-cache limit (§11).
 - **Component → flows map** (QUALITY.md §8, item 6):
