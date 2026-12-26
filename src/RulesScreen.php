@@ -216,6 +216,7 @@ final class RulesScreen {
 		}
 		echo '</nav>';
 		self::render_notices();
+		self::render_companions();
 		$errors = Lifecycle::table_errors();
 		if ( 'tools' === $tab ) {
 			ToolsTab::render();
@@ -271,6 +272,16 @@ final class RulesScreen {
 	}
 
 	/**
+	 * The line shown when another plugin also redirects.
+	 */
+	private static function render_companions(): void {
+		$line = Companions::notice();
+		if ( '' !== $line ) {
+			echo '<div class="notice notice-info inline"><p>' . esc_html( $line ) . '</p></div>';
+		}
+	}
+
+	/**
 	 * The error box for a missing table.
 	 *
 	 * @param string[] $tables The missing tables.
@@ -289,13 +300,13 @@ final class RulesScreen {
 		$edit_id = isset( $_GET['edit'] ) ? absint( $_GET['edit'] ) : 0; // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Pre-fills a form.
 		$rule    = $edit_id ? RuleStore::get( $edit_id ) : null;
 		// phpcs:disable WordPress.Security.NonceVerification.Recommended -- Pre-fills a form.
-		$source = isset( $_GET['add_source'] ) ? sanitize_text_field( wp_unslash( $_GET['add_source'] ) ) : '';
-		$from   = isset( $_GET['from_log'] ) ? absint( $_GET['from_log'] ) : 0;
+		$fill = Companions::prefill();
+		$from = isset( $_GET['from_log'] ) ? absint( $_GET['from_log'] ) : 0;
 		// phpcs:enable
 		$rule = is_array( $rule ) ? $rule : array(
 			'id'     => 0,
-			'source' => $source,
-			'target' => '',
+			'source' => $fill['source'],
+			'target' => $fill['target'],
 			'kind'   => 301,
 		);
 		echo '<form id="perfredir-form" method="post" action="' . esc_url( admin_url( 'admin-post.php' ) ) . '"><input type="hidden" name="action" value="perfredir_save_rule" />';
