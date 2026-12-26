@@ -250,7 +250,7 @@ v0.1 takes A. A source that belongs to a live page is shown a warning on save: "
 | Context | Budget | How measured |
 | --- | --- | --- |
 | Front-end page that loads normally (active vs inactive) | +0 queries, 0 bytes of our output, 0 bytes autoloaded; only two hook registrations | QUALITY.md §5 PR gate |
-| A request answered 404, no rule matches | ≤ 3 added queries: 1 rule lookup, 1 log upsert, and 1 row-count read when the cap is near (skipped at under 90% of the cap); no remote call | a test counting queries on a 404 |
+| A request answered 404, no rule matches | ≤ 3 added queries: 1 rule lookup, 1 log upsert (one statement that also checks the cap); no remote call | a test counting queries on a 404 |
 | A request that a rule redirects | 1 added query (the lookup), no write | a test counting queries |
 | 404 request, log full | no new row; existing rows still count up; ≤ 3 added queries, the same as an unmatched 404 (F5) | a test with 2,000 rows |
 | Rule lookup time on the large fixture (10,000 rules, 2,000 log rows) | recorded; judged nightly (row 109): the target is under 5 ms for the lookup | nightly large-fixture run |

@@ -20,16 +20,24 @@ final class RequestHandler {
 	public static $terminator = null;
 
 	/**
+	 * Whether a rule matched this request (a 410 does not exit), so the log leaves it alone.
+	 *
+	 * @var bool
+	 */
+	public static bool $rule_applied = false;
+
+	/**
 	 * Hook the one front-end callback.
 	 */
 	public static function register(): void {
 		add_action( 'template_redirect', array( self::class, 'handle' ), 5 );
+		add_action( 'template_redirect', array( NotFoundLog::class, 'handle' ), 11 );
 	}
 
 	/**
 	 * Whether this request may be touched at all.
 	 */
-	private static function applies(): bool {
+	public static function applies(): bool {
 		if ( defined( 'PERFORMANT_REDIRECTS_DISABLE' ) && PERFORMANT_REDIRECTS_DISABLE ) {
 			return false;
 		}
@@ -47,6 +55,7 @@ final class RequestHandler {
 	 * Find and apply the one rule for this request.
 	 */
 	public static function handle(): void {
+		self::$rule_applied = false;
 		if ( ! self::applies() ) {
 			return;
 		}
@@ -60,7 +69,8 @@ final class RequestHandler {
 		if ( null === $found ) {
 			return;
 		}
-		$rule = $found['rule'];
+		$rule               = $found['rule'];
+		self::$rule_applied = true;
 
 		/**
 		 * Fires when a rule is applied. No personal data is passed.
