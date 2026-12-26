@@ -49,7 +49,7 @@ final class RuleStore {
 		if ( is_wp_error( $count ) ) {
 			return $count;
 		}
-		$cap = null === self::$cap_override ? self::MAX_RULES : self::$cap_override;
+		$cap = self::cap();
 		if ( $count >= $cap ) {
 			return new WP_Error(
 				'perfredir_rule_cap',
@@ -58,13 +58,58 @@ final class RuleStore {
 			);
 		}
 
+		return self::insert( $checked );
+	}
+
+	/**
+	 * The most rules this site may hold.
+	 */
+	public static function cap(): int {
+		return null === self::$cap_override ? self::MAX_RULES : (int) self::$cap_override;
+	}
+
+	/**
+	 * Insert columns already checked by validate(), with no further query: the caller has checked the key and the cap.
+	 *
+	 * @param array<string, mixed> $checked The columns validate() returned.
+	 * @param string               $origin  'manual', or 'auto' for a rule AddressWatcher made.
+	 * @return int|WP_Error The new rule's id.
+	 */
+	public static function insert( array $checked, string $origin = 'manual' ) {
 		global $wpdb;
-		$checked['created'] = current_time( 'mysql', true );
-		if ( false === $wpdb->insert( self::table(), $checked, array( '%s', '%s', '%s', '%s', '%d', '%s' ) ) ) {
+		$row = array(
+			'lookup_key' => $checked['lookup_key'],
+			'source'     => $checked['source'],
+			'match'      => $checked['match'],
+			'target'     => $checked['target'],
+			'kind'       => $checked['kind'],
+			'created'    => current_time( 'mysql', true ),
+			'origin'     => 'auto' === $origin ? 'auto' : 'manual',
+		);
+
+		$was  = $wpdb->suppress_errors( 'auto' === $origin );
+		$done = $wpdb->insert( self::table(), $row, array( '%s', '%s', '%s', '%s', '%d', '%s', '%s' ) );
+		$wpdb->suppress_errors( $was );
+		if ( false === $done ) {
 			return new WP_Error( 'perfredir_db', __( 'The redirect could not be saved.', 'performant-redirects' ) );
 		}
 
 		return (int) $wpdb->insert_id;
+	}
+
+	/**
+	 * Delete rules the plugin added automatically, in one query. A rule the owner typed is never touched (SPEC F12).
+	 *
+	 * @param int[] $ids Rule ids.
+	 */
+	public static function delete_automatic( array $ids ): void {
+		$ids = array_values( array_filter( array_map( 'intval', $ids ) ) );
+		if ( array() === $ids ) {
+			return;
+		}
+		global $wpdb;
+		$marks = implode( ', ', array_fill( 0, count( $ids ), '%d' ) );
+		$wpdb->query( $wpdb->prepare( 'DELETE FROM ' . self::table() . " WHERE origin = 'auto' AND id IN ({$marks})", $ids ) ); // phpcs:ignore WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare -- The %d marks are built above, one per id.
 	}
 
 	/**
@@ -188,7 +233,9 @@ final class RuleStore {
 			return $missing;
 		}
 		global $wpdb;
+		$was  = $wpdb->suppress_errors( $table_checked ? true : $wpdb->suppress_errors );
 		$rows = $wpdb->get_results( 'SELECT * FROM ' . self::table() . ' ORDER BY id DESC LIMIT ' . (int) self::MAX_RULES, ARRAY_A );
+		$wpdb->suppress_errors( $was );
 
 		return array_map( array( self::class, 'typed' ), (array) $rows );
 	}
@@ -240,11 +287,12 @@ final class RuleStore {
 	/**
 	 * Checks an input the way add() does, without looking for an existing rule at the same address.
 	 *
-	 * @param array<string, mixed> $input What the owner typed.
+	 * @param array<string, mixed> $input         What the owner typed.
+	 * @param bool                 $table_checked Skip the table check (a post save keeps to its query budget).
 	 * @return array<string, mixed>|WP_Error The columns to write (with the lookup key), or the reason it is refused.
 	 */
-	public static function validate( array $input ) {
-		$missing = self::missing_table();
+	public static function validate( array $input, bool $table_checked = false ) {
+		$missing = $table_checked ? null : self::missing_table();
 		if ( $missing ) {
 			return $missing;
 		}

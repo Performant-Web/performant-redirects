@@ -88,17 +88,29 @@ class ToolsAndSettingsTest extends WP_UnitTestCase {
 	public function test_settings_save_stores_the_form_without_autoload(): void {
 		SettingsTab::save(
 			array(
-				'retention' => '90',
-				'ignored'   => ".PDF\n/private\n/tmp/*\n",
-				'keep_data' => '1',
+				'retention'          => '90',
+				'ignored'            => ".PDF\n/private\n/tmp/*\n",
+				'keep_data'          => '1',
+				'redirect_on_change' => '1',
 			)
 		);
 		$saved = get_option( 'perfredir_settings' );
+		$this->assertTrue( $saved['redirect_on_change'] );
 		$this->assertSame( 90, $saved['retention'] );
 		$this->assertSame( array( 'pdf' ), $saved['ignored_extensions'] );
 		$this->assertSame( array( '/private', '/tmp/*' ), $saved['ignored_paths'] );
 		$this->assertTrue( $saved['keep_data'] );
 		$this->assertSame( 'off', $this->autoload() );
+	}
+
+	public function test_the_watcher_setting_is_off_unless_ticked_and_shown_on_the_tab(): void {
+		SettingsTab::save( array( 'retention' => '30' ) );
+		$this->assertFalse( get_option( 'perfredir_settings' )['redirect_on_change'] );
+		ob_start();
+		SettingsTab::render();
+		$html = (string) ob_get_clean();
+		$this->assertStringContainsString( 'name="redirect_on_change"', $html );
+		$this->assertStringContainsString( 'When a published post or page changes its address, add a redirect from the old address', $html );
 	}
 
 	public function test_a_retention_outside_the_set_is_stored_as_30(): void {

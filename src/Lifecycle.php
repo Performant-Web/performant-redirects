@@ -32,7 +32,7 @@ final class Lifecycle {
 	/**
 	 * Options this plugin keeps on a site (SPEC §9 Data).
 	 */
-	private const OPTIONS = array( self::VERSION_OPTION, 'perfredir_settings', 'perfredir_log_rows' );
+	private const OPTIONS = array( self::VERSION_OPTION, 'perfredir_settings', 'perfredir_log_rows', AddressWatcher::SKIPPED_OPTION );
 
 	/**
 	 * Scheduled events this plugin uses: the daily prune and the "Clear log" steps.
