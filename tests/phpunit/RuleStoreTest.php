@@ -84,7 +84,7 @@ class RuleStoreTest extends WP_UnitTestCase {
 	}
 
 	public function test_a_full_url_source_on_this_host_keeps_only_its_path() {
-		RuleStore::add( $this->rule( home_url( '/Some/Page/?utm=1#x' ) ) );
+		RuleStore::add( $this->rule( home_url( '/Some/Page/#x' ) ) );
 		$this->assertSame( '/some/page', RuleStore::find( Matcher::keys( '/some/page' ) )[0]['source'] );
 	}
 
@@ -163,5 +163,22 @@ class RuleStoreTest extends WP_UnitTestCase {
 		$this->assertSame( '', $out );
 		$this->assertCode( 'perfredir_no_table', RuleStore::add( $this->rule( '/old' ) ) );
 		$this->assertCode( 'perfredir_no_table', RuleStore::count() );
+	}
+
+	public function test_query_source_is_stored_sorted_and_is_a_duplicate_of_itself() {
+		$id  = RuleStore::add( $this->rule( '/Page/?m=1&a=2', '/page' ) );
+		$row = RuleStore::get( $id );
+		$this->assertSame( '/page?a=2&m=1', $row['source'] );
+		$this->assertSame( 'query', $row['match'] );
+		$this->assertSame( Matcher::key( 'query', '/page?a=2&m=1' ), $row['lookup_key'] );
+		$this->assertCode( 'perfredir_duplicate', RuleStore::add( $this->rule( '/page?a=2&m=1', '/x' ) ) );
+		$this->assertCode( 'perfredir_duplicate', RuleStore::add( $this->rule( '/page?m=1&a=2', '/x' ) ) );
+		$this->assertIsInt( RuleStore::add( $this->rule( '/page', '/other' ) ) );
+	}
+
+	public function test_query_source_refusals() {
+		$this->assertCode( 'perfredir_query_wildcard', RuleStore::add( $this->rule( '/blog/*?m=1' ) ) );
+		$this->assertCode( 'perfredir_query_empty', RuleStore::add( $this->rule( '/page?' ) ) );
+		$this->assertCode( 'perfredir_query_repeated', RuleStore::add( $this->rule( '/page?a=1&a=2' ) ) );
 	}
 }

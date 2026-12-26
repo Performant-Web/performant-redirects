@@ -294,10 +294,43 @@ final class RuleStore {
 			return new WP_Error( 'perfredir_source_too_long', __( 'That address is too long.', 'performant-redirects' ) );
 		}
 
+		$has_query = false !== strpos( (string) strstr( $typed . '#', '#', true ), '?' );
+		if ( $has_query ) {
+			return self::parse_query_source( $typed, $path, $wildcard );
+		}
+
 		return array(
 			'source'   => $path,
 			'match'    => $wildcard ? 'wildcard' : 'exact',
 			'key_path' => $wildcard ? Matcher::wildcard_prefix( $path ) : $path,
+		);
+	}
+
+	/**
+	 * Reads a source that ends in ?name=value pairs.
+	 *
+	 * @param string $typed    The source as typed.
+	 * @param string $path     Its normalised path.
+	 * @param bool   $wildcard Whether the path is a wildcard.
+	 * @return array{source: string, match: string, key_path: string}|WP_Error
+	 */
+	private static function parse_query_source( $typed, $path, $wildcard ) {
+		if ( $wildcard ) {
+			return new WP_Error( 'perfredir_query_wildcard', __( 'A wildcard address cannot include ?name=value.', 'performant-redirects' ) );
+		}
+		$query = QueryKey::encode( Normalizer::split( $typed )['query'] );
+		if ( is_wp_error( $query ) ) {
+			return $query;
+		}
+		$source = $path . '?' . $query;
+		if ( strlen( $source ) > 1000 ) {
+			return new WP_Error( 'perfredir_source_too_long', __( 'That address is too long.', 'performant-redirects' ) );
+		}
+
+		return array(
+			'source'   => $source,
+			'match'    => 'query',
+			'key_path' => $source,
 		);
 	}
 
