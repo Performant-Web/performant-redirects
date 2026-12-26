@@ -82,8 +82,11 @@ class GuardTest extends WP_UnitTestCase {
 		update_option( 'show_on_front', 'page' );
 		update_option( 'page_on_front', $page );
 		$this->assertTrue( Guard::is_protected( '/welcome' ) );
+		$this->assertFalse( Guard::is_protected( '/welcome/team' ) );
+		$this->assertSame( 'ok', $this->check( '/welcome/team', '/x' )['status'] );
 		$this->assertSame( 'protected', $this->check( '/*', '/x' )['status'] );
 		$this->assertSame( 'protected', $this->check( '/wp-admin/*', '/x' )['status'] );
+		$this->assertSame( 'ok', $this->check( '/welcome/*', '/x' )['status'] );
 		$this->assertSame( 'ok', $this->check( '/blog/*', '/news/*' )['status'] );
 	}
 
@@ -127,6 +130,58 @@ class GuardTest extends WP_UnitTestCase {
 			$this->store( '/s' . $i, '/s' . ( $i + 1 ) );
 		}
 		$this->assertSame( 'too_long', $this->check( '/s0', '/s1' )['status'] );
+	}
+
+	public function test_ten_hops_is_a_chain_and_eleven_is_too_long() {
+		for ( $i = 1; $i <= 9; $i++ ) {
+			$this->store( '/t' . $i, '/t' . ( $i + 1 ) );
+		}
+		$this->assertSame( 'chain', $this->check( '/t0', '/t1' )['status'] );
+		$this->store( '/t10', '/t11' );
+		$this->assertSame( 'too_long', $this->check( '/t0', '/t1' )['status'] );
+	}
+
+	public function test_chain_that_ends_off_site_or_in_a_410() {
+		$a = $this->store( '/a', '/b' );
+
+		// An IP literal: wp_http_validate_url() accepts it without a DNS lookup.
+		$off_site = RuleStore::add(
+			array(
+				'source' => '/b',
+				'target' => 'https://93.184.216.34/',
+				'kind'   => 301,
+			)
+		);
+		$this->assertIsInt( $off_site, 'the off-site rule must be stored for this test' );
+		$this->assertSame( array( '/z', '/a', '/b' ), $this->check( '/z', '/a' )['chain'] );
+		$this->assertTrue( Guard::flatten( $a ) );
+		$this->assertSame( 'https://93.184.216.34/', RuleStore::get( $a )['target'] );
+	}
+
+	public function test_a_410_ends_a_chain_but_is_not_a_redirect_of_its_own() {
+		$this->store( '/a', '/b' );
+		RuleStore::add(
+			array(
+				'source' => '/b',
+				'target' => '',
+				'kind'   => 410,
+			)
+		);
+		$this->assertSame( 'ok', $this->check( '/x', '/b' )['status'] );
+		$this->assertSame( array( '/z', '/a', '/b' ), $this->check( '/z', '/a' )['chain'] );
+		$this->assertSame( 'chain', $this->check( '/z', '/a' )['status'] );
+	}
+
+	public function test_flatten_on_a_missing_id_is_an_error() {
+		$error = Guard::flatten( 999999 );
+		$this->assertWPError( $error );
+		$this->assertSame( 'perfredir_not_found', $error->get_error_code() );
+	}
+
+	public function test_flatten_on_a_rule_with_no_chain_changes_nothing() {
+		$a = $this->store( '/a', '/b' );
+		$this->assertTrue( Guard::flatten( $a ) );
+		$this->assertSame( '/b', RuleStore::get( $a )['target'] );
 	}
 
 	public function test_live_page_warning() {
