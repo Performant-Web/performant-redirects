@@ -71,6 +71,35 @@ class QueryBudgetTest extends WP_UnitTestCase {
 		$this->assertSame( 1, $this->queries_for( 'http://example.test/old' ) );
 	}
 
+	public function test_a_redirect_adds_one_with_counting_off_and_two_with_it_on(): void {
+		RuleStore::add(
+			array(
+				'source' => '/old',
+				'target' => '/new',
+				'kind'   => 301,
+			)
+		);
+		update_option( 'perfredir_settings', array( 'count_hits' => false ), false );
+		$this->assertSame( 1, $this->queries_for( 'http://example.test/old' ) );
+		update_option( 'perfredir_settings', array( 'count_hits' => true ), false );
+		$this->assertSame( 2, $this->queries_for( 'http://example.test/old' ) );
+	}
+
+	public function test_a_normal_page_with_counting_on_adds_none_and_two_hooks(): void {
+		global $wp_filter;
+		update_option( 'perfredir_settings', array( 'count_hits' => true ), false );
+		$id = self::factory()->post->create(
+			array(
+				'post_type' => 'page',
+				'post_name' => 'about',
+			)
+		);
+		$this->assertSame( 0, $this->queries_for( get_permalink( $id ) ) );
+		remove_all_actions( 'template_redirect' );
+		RequestHandler::register();
+		$this->assertSame( 2, array_sum( array_map( 'count', $wp_filter['template_redirect']->callbacks ) ) );
+	}
+
 	public function test_unmatched_404_adds_at_most_three() {
 		// The daily prune event is scheduled once, on the first row ever; it is not a per-request cost.
 		wp_schedule_event( time() + DAY_IN_SECONDS, 'daily', 'perfredir_prune' );

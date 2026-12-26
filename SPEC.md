@@ -213,6 +213,7 @@ v0.1 takes A. A source that belongs to a live page is shown a warning on save: "
    - [ ] Given the setting is off, when a rule redirects, then no write is made and the columns show "Not counting" (never a zero that looks like data).
    - [ ] Given the setting is on and a rule redirects a `GET`, then that rule's count rises by 1 and its last used date is now, in one `UPDATE` statement (no read first, so two bots at once both count).
    - [ ] Given a `HEAD` request, a 410 rule or a request refused by Must never 2, then no count changes for `HEAD` and the 410 counts like any other hit (a 410 is a use of the rule).
+   - [ ] Given a rule is edited, when only its target or kind changes, then its count and last used date are kept; when its source changes, then they start again at 0 and "Never" in the same `UPDATE`. If the count's `UPDATE` fails, the redirect is still sent.
    - [ ] Given a rule that has never been used while counting is on, then "Used" shows 0 and "Last used" shows "Never"; with a filter "Never used", the owner can find rules to remove.
    - [ ] Given the owner edits a rule's target, then its count is kept; given the source changes, then the count resets to 0.
    - [ ] Given "Reset counts" (Rules → bulk action, or `wp performant-redirects hits reset`), then all counts go to 0 in batches of at most 500 (CORE C5).

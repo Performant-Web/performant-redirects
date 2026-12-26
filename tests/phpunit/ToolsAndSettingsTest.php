@@ -113,6 +113,43 @@ class ToolsAndSettingsTest extends WP_UnitTestCase {
 		$this->assertStringContainsString( 'When a published post or page changes its address, add a redirect from the old address', $html );
 	}
 
+	public function test_the_count_hits_checkbox_saves_true_and_false_and_is_shown(): void {
+		SettingsTab::save( array( 'count_hits' => '1' ) );
+		$this->assertTrue( get_option( 'perfredir_settings' )['count_hits'] );
+		ob_start();
+		SettingsTab::render();
+		$html = (string) ob_get_clean();
+		$this->assertMatchesRegularExpression( '/name="count_hits" value="1"\s+checked/', $html );
+		$this->assertStringContainsString( 'Count how often each rule is used', $html );
+
+		SettingsTab::save( array( 'retention' => '30' ) );
+		$this->assertFalse( get_option( 'perfredir_settings' )['count_hits'] );
+		$this->assertSame( 'off', $this->autoload() );
+	}
+
+	public function test_a_user_without_manage_options_cannot_turn_counting_on(): void {
+		wp_set_current_user( self::factory()->user->create( array( 'role' => 'editor' ) ) );
+		$_POST = array( 'count_hits' => '1' );
+		add_filter(
+			'wp_die_handler',
+			static function () {
+				return static function () {
+					throw new \RuntimeException( 'die' );
+				};
+			},
+			99
+		);
+		try {
+			SettingsTab::handle();
+			$this->fail( 'No die.' );
+		} catch ( \RuntimeException $e ) {
+			$saved = get_option( 'perfredir_settings', array() );
+			$this->assertTrue( empty( $saved['count_hits'] ) );
+		} finally {
+			$_POST = array();
+		}
+	}
+
 	public function test_a_retention_outside_the_set_is_stored_as_30(): void {
 		SettingsTab::save( array( 'retention' => '45' ) );
 		$this->assertSame( 30, get_option( 'perfredir_settings' )['retention'] );

@@ -139,9 +139,16 @@ final class RuleStore {
 
 		// The owner has taken the rule over, so a later change back never deletes it (SPEC F12).
 		$checked['origin'] = 'manual';
+		$formats           = array( '%s', '%s', '%s', '%s', '%d', '%s' );
+		// A new source is a new rule as far as use goes: its count starts again (SPEC F10). A new target keeps it.
+		if ( $existing['lookup_key'] !== $checked['lookup_key'] ) {
+			$checked['hits']     = 0;
+			$checked['last_hit'] = null;
+			array_push( $formats, '%d', '%s' );
+		}
 
 		global $wpdb;
-		$done = $wpdb->update( self::table(), $checked, array( 'id' => (int) $id ), array( '%s', '%s', '%s', '%s', '%d', '%s' ), array( '%d' ) );
+		$done = $wpdb->update( self::table(), $checked, array( 'id' => (int) $id ), $formats, array( '%d' ) );
 		if ( false === $done ) {
 			return new WP_Error( 'perfredir_db', __( 'The redirect could not be saved.', 'performant-redirects' ) );
 		}
@@ -266,10 +273,18 @@ final class RuleStore {
 		global $wpdb;
 		$marks = implode( ', ', array_fill( 0, count( $keys ), '%s' ) );
 		$was   = $wpdb->suppress_errors( true );
-		$rows  = $wpdb->get_results( $wpdb->prepare( 'SELECT * FROM ' . self::table() . " WHERE lookup_key IN ({$marks})", $keys ), ARRAY_A ); // phpcs:ignore WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare -- The %s marks are built above, one per key.
+		// The count-hits flag rides on the same query, so the setting costs none of its own (SPEC §10).
+		$flag = HitCounter::flag_sql();
+		$rows = $wpdb->get_results( $wpdb->prepare( 'SELECT *, ' . $flag . ' AS ' . HitCounter::SETTING . ' FROM ' . self::table() . " WHERE lookup_key IN ({$marks})", $keys ), ARRAY_A ); // phpcs:ignore WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare -- The %s marks are built above, one per key.
 		$wpdb->suppress_errors( $was );
+		if ( ! is_array( $rows ) ) {
+			return array();
+		}
+		foreach ( $rows as $i => $row ) {
+			$rows[ $i ][ HitCounter::SETTING ] = ! empty( $row[ HitCounter::SETTING ] );
+		}
 
-		return is_array( $rows ) ? array_map( array( self::class, 'typed' ), $rows ) : array();
+		return array_map( array( self::class, 'typed' ), $rows );
 	}
 
 	/**

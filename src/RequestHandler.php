@@ -71,6 +71,7 @@ final class RequestHandler {
 		}
 		$rule               = $found['rule'];
 		self::$rule_applied = true;
+		HitCounter::count( $rule );
 
 		/**
 		 * Fires when a rule is applied. No personal data is passed.
