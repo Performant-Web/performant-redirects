@@ -10,6 +10,7 @@
 
 namespace Performant\Redirects\Tests;
 
+use Performant\Redirects\Guard;
 use Performant\Redirects\Lifecycle;
 use Performant\Redirects\RuleStore;
 use WP_REST_Request;
@@ -176,6 +177,35 @@ class RestApiRulesTest extends WP_UnitTestCase {
 		$this->assertSame( 200, $plain->get_status() );
 		$this->assertSame( '/c', $plain->get_data()['target'] );
 		$this->assertSame( 404, $this->call( 'POST', '/rules/99999/flatten' )->get_status() );
+	}
+
+	public function test_missing_table_is_503(): void {
+		global $wpdb;
+		$table = Lifecycle::table_names()[0];
+		$wpdb->query( "DROP TABLE IF EXISTS `{$table}`" ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.DirectDatabaseQuery
+		$response = $this->call( 'GET', '/rules' );
+		$this->assertSame( 503, $response->get_status() );
+		$this->assertSame( 'perfredir_missing_table', $response->as_error()->get_error_code() );
+	}
+
+	public function test_too_long_chain_is_refused_with_its_chain(): void {
+		for ( $i = 0; $i < Guard::MAX_STEPS; $i++ ) {
+			$this->add( "/s$i", '/s' . ( $i + 1 ) );
+		}
+		$response = $this->call( 'POST', '/rules', array( 'source' => '/head', 'target' => '/s0' ) );
+		$this->assertSame( 400, $response->get_status() );
+		$this->assertSame( 'perfredir_too_long', $response->as_error()->get_error_code() );
+		$this->assertNotEmpty( $response->as_error()->get_error_data()['chain'] );
+	}
+
+	public function test_update_into_a_loop_is_refused_and_nothing_changes(): void {
+		$this->add( '/a', '/b' );
+		$id       = $this->add( '/b', '/c' );
+		$response = $this->call( 'PUT', "/rules/$id", array( 'source' => '/b', 'target' => '/a' ) );
+		$this->assertSame( 400, $response->get_status() );
+		$this->assertSame( 'perfredir_loop', $response->as_error()->get_error_code() );
+		$this->assertNotEmpty( $response->as_error()->get_error_data()['chain'] );
+		$this->assertSame( '/c', RuleStore::get( $id )['target'] );
 	}
 
 	public function test_editor_gets_403_and_no_data(): void {
