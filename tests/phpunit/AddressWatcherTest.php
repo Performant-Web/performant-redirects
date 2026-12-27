@@ -258,6 +258,25 @@ class AddressWatcherTest extends WP_UnitTestCase {
 		$this->assertSame( array( 'loop' ), $this->skipped_reasons() );
 	}
 
+	/**
+	 * WordPress re-parents children with a direct update and fires no post_updated for them (core's
+	 * wp_delete_post), so the watcher makes no rule; the automatic rule made by the move stays.
+	 */
+	public function test_a_moved_page_keeps_its_rule_when_its_parent_is_deleted(): void {
+		$parent = $this->page( 'parent' );
+		$child  = $this->page( 'child' );
+		wp_update_post(
+			array(
+				'ID'          => $child,
+				'post_parent' => $parent,
+			)
+		);
+		$this->assertSame( array( '/child → /parent/child (auto, 301)' ), $this->rules() );
+		$this->assertTrue( (bool) wp_delete_post( $parent, true ) );
+		$this->assertSame( array( '/child → /parent/child (auto, 301)' ), $this->rules() );
+		$this->assertSame( array(), $this->skipped_reasons() );
+	}
+
 	public function test_two_changes_in_one_request_redirect_the_first_address_to_the_last(): void {
 		$id = $this->page( 'about' );
 		$this->rename( $id, 'about-us' );
