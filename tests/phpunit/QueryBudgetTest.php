@@ -71,6 +71,28 @@ class QueryBudgetTest extends WP_UnitTestCase {
 		$this->assertSame( 1, $this->queries_for( 'http://example.test/old' ) );
 	}
 
+	public function test_a_404_with_a_query_string_stays_in_budget_and_the_lookup_is_one_statement(): void {
+		global $wpdb;
+		wp_schedule_event( time() + DAY_IN_SECONDS, 'daily', 'perfredir_prune' );
+		$this->assertLessThanOrEqual( 3, $this->queries_for( 'http://example.test/nothing?m=1' ) );
+
+		$lookups = array();
+		$spy     = static function ( $sql ) use ( &$lookups ) {
+			if ( false !== strpos( $sql, 'lookup_key IN' ) ) {
+				$lookups[] = $sql;
+			}
+			return $sql;
+		};
+		add_filter( 'query', $spy );
+		$this->queries_for( 'http://example.test/nothing?m=1' );
+		$this->queries_for( 'http://example.test/nothing' );
+		remove_filter( 'query', $spy );
+
+		$this->assertCount( 2, $lookups );
+		$this->assertStringContainsString( 'OR query_path_key =', $lookups[0] );
+		$this->assertStringNotContainsString( 'query_path_key', $lookups[1] );
+	}
+
 	public function test_a_redirect_adds_one_with_counting_off_and_two_with_it_on(): void {
 		RuleStore::add(
 			array(

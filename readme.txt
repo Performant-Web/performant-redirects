@@ -43,6 +43,7 @@ A refused rule or a missing id exits with status 1.
 
 = 0.2.0 =
 * In development.
+* Query rules (`/page?m=1`) now apply on a 404: found in the same single lookup (schema version 3 adds an indexed `query_path_key` column), beat a plain rule for that path, more pairs first. The request's own query is matched but never stored or added to the redirect.
 * Upgrade: the rules table gains hit count, last hit and origin columns (schema version 2); existing rules keep their values.
 * New setting, off by default: when a published post or page changes its address, add a 301 from the old address. It runs only where posts are saved (admin, REST, WP-CLI, cron), never on a visitor's page. Changes it could not redirect (a protected address, the front page, a loop, the rule cap) are kept, at most 20, for the Rules screen.
 * New setting, off by default: "Count how often each rule is used". With it on, each redirected GET (a 410 included, HEAD not) adds one to the rule's count and sets its last use, in one database write; with it off nothing is written. Changing a rule's source starts its count again; changing its target keeps it. Copy diagnostics shows "Hit counting: On/Off".

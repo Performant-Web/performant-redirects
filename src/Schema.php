@@ -13,9 +13,9 @@ namespace Performant\Redirects;
 final class Schema {
 
 	/**
-	 * Rules columns added by the v0.2 migration (schema '2'). Install verifies they exist before recording the version.
+	 * Rules columns added by the v0.2 migrations (schemas '2' and '3'). Install verifies they exist before recording the version.
 	 */
-	private const ADDED_RULE_COLUMNS = array( 'hits', 'last_hit', 'origin' );
+	private const ADDED_RULE_COLUMNS = array( 'hits', 'last_hit', 'origin', 'query_path_key' );
 
 	/**
 	 * The CREATE TABLE statements for the current site, in the shape dbDelta needs.
@@ -41,8 +41,10 @@ final class Schema {
   hits int(10) unsigned NOT NULL DEFAULT 0,
   last_hit datetime NULL DEFAULT NULL,
   origin varchar(6) NOT NULL DEFAULT 'manual',
+  query_path_key char(40) NULL DEFAULT NULL,
   PRIMARY KEY  (id),
-  UNIQUE KEY lookup_key (lookup_key)
+  UNIQUE KEY lookup_key (lookup_key),
+  KEY query_path_key (query_path_key)
 ) {$charset};",
 			"CREATE TABLE {$log} (
   id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
@@ -58,6 +60,20 @@ final class Schema {
   KEY hits (hits)
 ) {$charset};",
 		);
+	}
+
+	/**
+	 * Gives a query rule saved before schema '3' its path key (SPEC F11). Install only; safe to repeat.
+	 *
+	 * @param string $rules The rules table name.
+	 */
+	public static function fill_query_path_keys( string $rules ): void {
+		global $wpdb;
+
+		$rows = $wpdb->get_results( "SELECT id, source FROM `{$rules}` WHERE `match` = 'query' AND query_path_key IS NULL", ARRAY_A ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Our own table name, at install only.
+		foreach ( (array) $rows as $row ) {
+			$wpdb->update( $rules, array( 'query_path_key' => Matcher::path_key( (string) strstr( $row['source'] . '?', '?', true ) ) ), array( 'id' => (int) $row['id'] ), array( '%s' ), array( '%d' ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Install only.
+		}
 	}
 
 	/**

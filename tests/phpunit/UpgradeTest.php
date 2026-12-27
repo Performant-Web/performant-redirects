@@ -121,7 +121,7 @@ class UpgradeTest extends WP_UnitTestCase {
 			$this->assertNull( $after[ $i ]['last_hit'] );
 			$this->assertSame( 'manual', $after[ $i ]['origin'] );
 		}
-		$this->assertSame( '2', get_option( Lifecycle::VERSION_OPTION ) );
+		$this->assertSame( '3', get_option( Lifecycle::VERSION_OPTION ) );
 		$this->assertSame( array(), Lifecycle::table_errors() );
 	}
 
@@ -136,7 +136,7 @@ class UpgradeTest extends WP_UnitTestCase {
 
 		$this->assertSame( $rows, $this->rows() );
 		$this->assertSame( $create, $this->create_table() );
-		$this->assertSame( '2', get_option( Lifecycle::VERSION_OPTION ) );
+		$this->assertSame( '3', get_option( Lifecycle::VERSION_OPTION ) );
 	}
 
 	public function test_a_site_already_at_v2_runs_nothing() {
@@ -152,7 +152,7 @@ class UpgradeTest extends WP_UnitTestCase {
 
 		remove_filter( 'dbdelta_queries', $counter );
 		$this->assertSame( 0, $runs, 'No migration runs at the current version.' );
-		$this->assertSame( '2', get_option( Lifecycle::VERSION_OPTION ) );
+		$this->assertSame( '3', get_option( Lifecycle::VERSION_OPTION ) );
 	}
 
 	public function test_the_version_is_not_recorded_when_a_new_column_is_missing() {
@@ -167,5 +167,29 @@ class UpgradeTest extends WP_UnitTestCase {
 
 		remove_filter( 'dbdelta_queries', '__return_empty_array' );
 		$this->assertSame( '1', get_option( Lifecycle::VERSION_OPTION ) );
+	}
+
+	public function test_upgrade_to_v3_gives_an_existing_query_rule_its_path_key() {
+		$this->install_v1();
+		Lifecycle::maybe_upgrade();
+		global $wpdb;
+		$rules = Lifecycle::table_names()[0];
+		$wpdb->insert( // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+			$rules,
+			array(
+				'lookup_key' => sha1( 'query|/q?m=1' ),
+				'source'     => '/q?m=1',
+				'match'      => 'query',
+				'target'     => '/q',
+				'kind'       => 301,
+				'created'    => '2026-01-01 10:00:00',
+			)
+		);
+		update_option( Lifecycle::VERSION_OPTION, '2', false );
+
+		Lifecycle::maybe_upgrade();
+
+		$this->assertSame( \Performant\Redirects\Matcher::path_key( '/q' ), $wpdb->get_var( "SELECT query_path_key FROM `{$rules}` WHERE `match` = 'query'" ) ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.DirectDatabaseQuery
+		$this->assertSame( '3', get_option( Lifecycle::VERSION_OPTION ) );
 	}
 }

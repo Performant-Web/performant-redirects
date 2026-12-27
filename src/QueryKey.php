@@ -76,6 +76,52 @@ final class QueryKey {
 	}
 
 	/**
+	 * The pairs of a request's query string, as name => value (decoded once; "+" is a space).
+	 *
+	 * A name that appears more than once is left out, so only a rule that does not use it can match
+	 * (SPEC §15 item 8). Nothing here is stored.
+	 *
+	 * @param string $query The raw query string, without the "?".
+	 * @return array<string, string>
+	 */
+	public static function request_pairs( $query ) {
+		$pairs = array();
+		$seen  = array();
+		foreach ( array_slice( explode( '&', (string) $query ), 0, 50 ) as $segment ) {
+			if ( '' === $segment ) {
+				continue;
+			}
+			$pair = self::decode_pair( $segment );
+			if ( isset( $seen[ $pair[0] ] ) ) {
+				unset( $pairs[ $pair[0] ] );
+				continue;
+			}
+			$seen[ $pair[0] ]  = true;
+			$pairs[ $pair[0] ] = $pair[1];
+		}
+
+		return $pairs;
+	}
+
+	/**
+	 * The pairs of a stored query source ("a=1&b=2", already encoded by encode()), as name => value.
+	 *
+	 * @param string $query The stored query part.
+	 * @return array<string, string>
+	 */
+	public static function stored_pairs( $query ) {
+		$pairs = array();
+		foreach ( explode( '&', (string) $query ) as $segment ) {
+			$parts = explode( '=', $segment, 2 );
+			if ( 2 === count( $parts ) ) {
+				$pairs[ rawurldecode( $parts[0] ) ] = rawurldecode( $parts[1] );
+			}
+		}
+
+		return $pairs;
+	}
+
+	/**
 	 * Splits "name=value" and decodes each part once; "+" and "%20" both mean a space.
 	 *
 	 * @param string $segment One piece between ampersands.

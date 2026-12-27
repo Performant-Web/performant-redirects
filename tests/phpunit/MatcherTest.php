@@ -116,6 +116,22 @@ class MatcherTest extends WP_UnitTestCase {
 		$this->assertNull( Matcher::pick( array(), '/anything' ) );
 	}
 
+	public function test_query_rule_needs_every_pair_and_beats_exact_then_more_pairs_then_lower_id() {
+		$exact = array_merge( $this->row( 'exact', '/p' ), array( 'id' => 1 ) );
+		$one   = array_merge( $this->row( 'query', '/p?a=1' ), array( 'id' => 2 ) );
+		$two   = array_merge( $this->row( 'query', '/p?a=1&b=2' ), array( 'id' => 3 ) );
+		$pairs = array(
+			'a' => '1',
+			'b' => '2',
+		);
+
+		$this->assertSame( 3, Matcher::pick( array( $exact, $one, $two ), '/p', $pairs )['rule']['id'] );
+		$this->assertSame( 2, Matcher::pick( array( $exact, $one, $two ), '/p', array( 'a' => '1' ) )['rule']['id'] );
+		$this->assertSame( 1, Matcher::pick( array( $exact, $one, $two ), '/p', array( 'a' => '2' ) )['rule']['id'] );
+		$this->assertNull( Matcher::pick( array( $one ), '/p', array() ) );
+		$this->assertNull( Matcher::pick( array( $one ), '/other', array( 'a' => '1' ) ) );
+	}
+
 	/**
 	 * A rule row as RuleStore returns it: its match kind and stored source.
 	 *
@@ -126,6 +142,7 @@ class MatcherTest extends WP_UnitTestCase {
 	private function row( $type, $source ) {
 		return array(
 			'match'  => $type,
+			'id'     => 1,
 			'source' => $source,
 			'target' => '/new',
 			'kind'   => 301,

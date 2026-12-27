@@ -480,7 +480,7 @@ class MultisiteTest extends WP_UnitTestCase {
 			function () {
 				$this->assertSame( array(), Lifecycle::table_errors(), 'Both tables exist on the new site.' );
 				$this->assertTrue( Schema::rules_columns_present( Lifecycle::table_names()[0] ), 'hits, last_hit and origin exist.' );
-				$this->assertSame( '2', get_option( Lifecycle::VERSION_OPTION ) );
+				$this->assertSame( '3', get_option( Lifecycle::VERSION_OPTION ) );
 			}
 		);
 	}
@@ -520,7 +520,7 @@ class MultisiteTest extends WP_UnitTestCase {
 				} finally {
 					unset( $_GET['page'] );
 				}
-				$this->assertSame( '2', get_option( Lifecycle::VERSION_OPTION ) );
+				$this->assertSame( '3', get_option( Lifecycle::VERSION_OPTION ) );
 				$this->assertTrue( Schema::rules_columns_present( Lifecycle::table_names()[0] ) );
 			}
 		);
