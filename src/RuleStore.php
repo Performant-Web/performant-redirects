@@ -91,9 +91,12 @@ final class RuleStore {
 			'created'    => current_time( 'mysql', true ),
 			'origin'     => 'auto' === $origin ? 'auto' : 'manual',
 		);
+		if ( ! empty( $checked['query_path_key'] ) ) {
+			$row['query_path_key'] = $checked['query_path_key'];
+		}
 
 		$was  = $wpdb->suppress_errors( 'auto' === $origin );
-		$done = $wpdb->insert( self::table(), $row, array( '%s', '%s', '%s', '%s', '%d', '%s', '%s' ) );
+		$done = $wpdb->insert( self::table(), $row, array_merge( array( '%s', '%s', '%s', '%s', '%d', '%s', '%s' ), isset( $row['query_path_key'] ) ? array( '%s' ) : array() ) );
 		$wpdb->suppress_errors( $was );
 		if ( false === $done ) {
 			return new WP_Error( 'perfredir_db', __( 'The redirect could not be saved.', 'performant-redirects' ) );
@@ -139,7 +142,7 @@ final class RuleStore {
 
 		// The owner has taken the rule over, so a later change back never deletes it (SPEC F12).
 		$checked['origin'] = 'manual';
-		$formats           = array( '%s', '%s', '%s', '%s', '%d', '%s' );
+		$formats           = array( '%s', '%s', '%s', '%s', '%d', '%s', '%s' );
 		// A new source is a new rule as far as use goes: its count starts again (SPEC F10). A new target keeps it.
 		if ( $existing['lookup_key'] !== $checked['lookup_key'] ) {
 			$checked['hits']     = 0;
@@ -273,10 +276,11 @@ final class RuleStore {
 	/**
 	 * The one lookup: every rule stored under any of these keys. Never an error: a visitor must not see one.
 	 *
-	 * @param string[] $keys From Matcher::keys().
+	 * @param string[]    $keys     From Matcher::keys().
+	 * @param string|null $path_key From Matcher::path_key(), when the request has a query string: adds query rules for that path.
 	 * @return array<int, array<string, mixed>>
 	 */
-	public static function find( array $keys ): array {
+	public static function find( array $keys, ?string $path_key = null ): array {
 		$keys = array_slice( array_values( array_map( 'strval', $keys ) ), 0, Matcher::MAX_KEYS );
 		if ( array() === $keys ) {
 			return array();
@@ -286,7 +290,9 @@ final class RuleStore {
 		$was   = $wpdb->suppress_errors( true );
 		// The count-hits flag rides on the same query, so the setting costs none of its own (SPEC §10).
 		$flag = HitCounter::flag_sql();
-		$rows = $wpdb->get_results( $wpdb->prepare( 'SELECT *, ' . $flag . ' AS ' . HitCounter::SETTING . ' FROM ' . self::table() . " WHERE lookup_key IN ({$marks})", $keys ), ARRAY_A ); // phpcs:ignore WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare -- The %s marks are built above, one per key.
+		$more = null === $path_key ? '' : ' OR query_path_key = %s';
+		$args = null === $path_key ? $keys : array_merge( $keys, array( $path_key ) );
+		$rows = $wpdb->get_results( $wpdb->prepare( 'SELECT *, ' . $flag . ' AS ' . HitCounter::SETTING . ' FROM ' . self::table() . " WHERE lookup_key IN ({$marks}){$more}", $args ), ARRAY_A ); // phpcs:ignore WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare -- The %s marks are built above, one per key.
 		$wpdb->suppress_errors( $was );
 		if ( ! is_array( $rows ) ) {
 			return array();
@@ -345,11 +351,12 @@ final class RuleStore {
 		}
 
 		return array(
-			'lookup_key' => Matcher::key( $source['match'], $source['key_path'] ),
-			'source'     => $source['source'],
-			'match'      => $source['match'],
-			'target'     => $target,
-			'kind'       => $kind,
+			'lookup_key'     => Matcher::key( $source['match'], $source['key_path'] ),
+			'source'         => $source['source'],
+			'match'          => $source['match'],
+			'target'         => $target,
+			'kind'           => $kind,
+			'query_path_key' => 'query' === $source['match'] ? Matcher::path_key( $source['path'] ) : null,
 		);
 	}
 
@@ -357,7 +364,7 @@ final class RuleStore {
 	 * Reads what the owner typed as a source.
 	 *
 	 * @param string $typed A path or a full URL on this site; a path may end in "/*".
-	 * @return array{source: string, match: string, key_path: string}|WP_Error
+	 * @return array{source: string, match: string, key_path: string, path: string}|WP_Error
 	 */
 	private static function parse_source( $typed ) {
 		$typed = trim( $typed );
@@ -387,6 +394,7 @@ final class RuleStore {
 
 		return array(
 			'source'   => $path,
+			'path'     => $path,
 			'match'    => $wildcard ? 'wildcard' : 'exact',
 			'key_path' => $wildcard ? Matcher::wildcard_prefix( $path ) : $path,
 		);
@@ -398,7 +406,7 @@ final class RuleStore {
 	 * @param string $typed    The source as typed.
 	 * @param string $path     Its normalised path.
 	 * @param bool   $wildcard Whether the path is a wildcard.
-	 * @return array{source: string, match: string, key_path: string}|WP_Error
+	 * @return array{source: string, match: string, key_path: string, path: string}|WP_Error
 	 */
 	private static function parse_query_source( $typed, $path, $wildcard ) {
 		if ( $wildcard ) {
@@ -416,6 +424,7 @@ final class RuleStore {
 		return array(
 			'source'   => $source,
 			'match'    => 'query',
+			'path'     => $path,
 			'key_path' => $source,
 		);
 	}

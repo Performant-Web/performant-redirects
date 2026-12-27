@@ -55,11 +55,12 @@ class LifecycleTest extends WP_UnitTestCase {
 		list( $rules, $log ) = Lifecycle::table_names();
 
 		$this->assertSame( array(), Lifecycle::table_errors() );
-		$this->assertSame( array( 'id', 'lookup_key', 'source', 'match', 'target', 'kind', 'created', 'hits', 'last_hit', 'origin' ), $this->columns( $rules ) );
+		$this->assertSame( array( 'id', 'lookup_key', 'source', 'match', 'target', 'kind', 'created', 'hits', 'last_hit', 'origin', 'query_path_key' ), $this->columns( $rules ) );
 		$this->assertSame(
 			array(
-				'PRIMARY'    => 0,
-				'lookup_key' => 0,
+				'PRIMARY'        => 0,
+				'lookup_key'     => 0,
+				'query_path_key' => 1,
 			),
 			$this->indexes( $rules )
 		);
@@ -73,7 +74,7 @@ class LifecycleTest extends WP_UnitTestCase {
 			),
 			$this->indexes( $log )
 		);
-		$this->assertSame( '2', get_option( Lifecycle::VERSION_OPTION ) );
+		$this->assertSame( '3', get_option( Lifecycle::VERSION_OPTION ) );
 	}
 
 	public function test_activating_twice_changes_nothing() {

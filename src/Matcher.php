@@ -53,6 +53,16 @@ final class Matcher {
 	}
 
 	/**
+	 * The hash of a path alone, stored on a query rule and matched with "OR query_path_key = %s" (SPEC F11).
+	 *
+	 * @param string $path A normalised path, without a query.
+	 * @return string 40 hex characters.
+	 */
+	public static function path_key( $path ) {
+		return sha1( 'querypath|' . $path );
+	}
+
+	/**
 	 * The prefix a wildcard source is stored under: "/blog/*" gives "/blog", "/*" gives "/".
 	 *
 	 * @param string $source A stored wildcard source.
@@ -67,19 +77,24 @@ final class Matcher {
 	/**
 	 * The rule that wins for a path, with what its wildcard matched.
 	 *
-	 * An exact rule beats any wildcard; between wildcards the longest prefix wins. Rows are checked
-	 * against the path again, so a hash collision cannot pick the wrong rule.
+	 * A query rule whose pairs are all in the request beats an exact rule (more pairs first, then the
+	 * lower id); an exact rule beats any wildcard; between wildcards the longest prefix wins. Rows are
+	 * checked against the path again, so a hash collision cannot pick the wrong rule.
 	 *
-	 * @param array<int, array<string, mixed>> $rows Rows from the one lookup: each has 'match' ('exact' or 'wildcard') and 'source'.
-	 * @param string                           $path The normalised request path.
+	 * @param array<int, array<string, mixed>> $rows  Rows from the one lookup: each has 'match' ('exact', 'wildcard' or 'query') and 'source'.
+	 * @param string                           $path  The normalised request path.
+	 * @param array<string, string>            $pairs The request's pairs, from QueryKey::request_pairs().
 	 * @return array{rule: array<string, mixed>, remainder: string}|null Null when no rule applies.
 	 */
-	public static function pick( array $rows, $path ) {
+	public static function pick( array $rows, $path, array $pairs = array() ) {
 		$path   = (string) $path;
 		$winner = null;
 		foreach ( $rows as $row ) {
-			$found = self::match_row( $row, $path );
-			if ( null !== $found && ( null === $winner || $found['specificity'] > $winner['specificity'] ) ) {
+			$found = self::match_row( $row, $path, $pairs );
+			if ( null === $found ) {
+				continue;
+			}
+			if ( null === $winner || $found['specificity'] > $winner['specificity'] || ( $found['specificity'] === $winner['specificity'] && (int) $found['rule']['id'] < (int) $winner['rule']['id'] ) ) {
 				$winner = $found;
 			}
 		}
@@ -97,11 +112,15 @@ final class Matcher {
 	/**
 	 * Whether one row applies to the path, with its specificity for the comparison in pick().
 	 *
-	 * @param array<string, mixed> $row  A rule row.
-	 * @param string               $path The normalised request path.
+	 * @param array<string, mixed>  $row   A rule row.
+	 * @param string                $path  The normalised request path.
+	 * @param array<string, string> $pairs The request's pairs.
 	 * @return array{rule: array<string, mixed>, remainder: string, specificity: int}|null
 	 */
-	private static function match_row( array $row, $path ) {
+	private static function match_row( array $row, $path, array $pairs ) {
+		if ( 'query' === $row['match'] ) {
+			return self::match_query_row( $row, $path, $pairs );
+		}
 		if ( 'exact' === $row['match'] ) {
 			if ( $row['source'] !== $path ) {
 				return null;
@@ -110,7 +129,7 @@ final class Matcher {
 			return array(
 				'rule'        => $row,
 				'remainder'   => '',
-				'specificity' => PHP_INT_MAX,
+				'specificity' => PHP_INT_MAX - 20,
 			);
 		}
 
@@ -124,6 +143,37 @@ final class Matcher {
 			'rule'        => $row,
 			'remainder'   => $remainder,
 			'specificity' => strlen( $prefix ),
+		);
+	}
+
+	/**
+	 * Whether a query rule applies: the same path, and every pair of the rule is in the request.
+	 *
+	 * @param array<string, mixed>  $row   A rule row with match 'query'.
+	 * @param string                $path  The normalised request path.
+	 * @param array<string, string> $pairs The request's pairs.
+	 * @return array{rule: array<string, mixed>, remainder: string, specificity: int}|null
+	 */
+	private static function match_query_row( array $row, $path, array $pairs ) {
+		$source = (string) $row['source'];
+		$cut    = strpos( $source, '?' );
+		if ( false === $cut || substr( $source, 0, $cut ) !== $path ) {
+			return null;
+		}
+		$wanted = QueryKey::stored_pairs( substr( $source, $cut + 1 ) );
+		if ( array() === $wanted ) {
+			return null;
+		}
+		foreach ( $wanted as $name => $value ) {
+			if ( ! isset( $pairs[ $name ] ) || (string) $pairs[ $name ] !== $value ) {
+				return null;
+			}
+		}
+
+		return array(
+			'rule'        => $row,
+			'remainder'   => '',
+			'specificity' => PHP_INT_MAX - 10 + count( $wanted ),
 		);
 	}
 

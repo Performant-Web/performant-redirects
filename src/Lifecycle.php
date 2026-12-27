@@ -17,7 +17,7 @@ final class Lifecycle {
 	/**
 	 * The schema version of this code. Raise it when Schema changes; '2' added hits, last_hit and origin to rules.
 	 */
-	public const DB_VERSION = '2';
+	public const DB_VERSION = '3';
 
 	/**
 	 * Option holding the installed schema version (autoload no).
@@ -103,6 +103,7 @@ final class Lifecycle {
 		}
 
 		if ( array() === self::table_errors() && Schema::rules_columns_present( $rules ) ) {
+			Schema::fill_query_path_keys( $rules );
 			update_option( self::VERSION_OPTION, self::DB_VERSION, false );
 		}
 	}

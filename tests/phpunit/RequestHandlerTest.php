@@ -87,6 +87,63 @@ class RequestHandlerTest extends WP_UnitTestCase {
 		RequestHandler::handle();
 	}
 
+	public function test_a_query_rule_redirects_only_its_own_query_and_drops_extra_pairs() {
+		$this->rule( '/page?m=1', '/page' );
+		$this->visit( '/page?m=1' );
+		$this->visit( '/page' );
+		$this->visit( '/page?m=2' );
+		$this->assertSame( array( array( 301, 'http://example.test/page' ) ), $this->sent );
+
+		$this->sent = array();
+		$this->visit( '/page?m=1&utm_source=x' );
+		$this->assertSame( array( array( 301, 'http://example.test/page' ) ), $this->sent );
+	}
+
+	public function test_pair_order_is_ignored_and_a_repeated_name_does_not_match() {
+		$this->rule( '/page?a=1&b=2', '/dest' );
+		$this->visit( '/page?b=2&a=1' );
+		$this->assertCount( 1, $this->sent );
+		$this->sent = array();
+		$this->visit( '/page?b=2&a=1&a=2' );
+		$this->assertSame( array(), $this->sent );
+	}
+
+	public function test_the_query_rule_beats_the_plain_rule_and_the_plain_rule_keeps_its_requests() {
+		$this->rule( '/page', '/plain' );
+		$this->rule( '/page?m=1', '/with-query' );
+		$this->visit( '/page?m=1' );
+		$this->assertSame( 'http://example.test/with-query', $this->sent[0][1] );
+		$this->sent = array();
+		$this->visit( '/page' );
+		$this->assertSame( 'http://example.test/plain', $this->sent[0][1] );
+		$this->sent = array();
+		$this->visit( '/page?m=2' );
+		$this->assertSame( 'http://example.test/plain?m=2', $this->sent[0][1] );
+	}
+
+	public function test_a_rule_with_more_pairs_wins() {
+		$this->rule( '/page?a=1', '/one' );
+		$this->rule( '/page?a=1&b=2', '/two' );
+		$this->visit( '/page?a=1&b=2' );
+		$this->assertSame( 'http://example.test/two', $this->sent[0][1] );
+	}
+
+	public function test_a_post_is_untouched() {
+		$this->rule( '/page?m=1', '/page' );
+		$_SERVER['REQUEST_METHOD'] = 'POST';
+		$this->visit( '/page?m=1' );
+		$this->assertSame( array(), $this->sent );
+	}
+
+	public function test_the_log_row_for_an_unmatched_query_holds_the_path_only() {
+		global $wpdb;
+		$this->visit( '/page?m=2' );
+		\Performant\Redirects\NotFoundLog::handle();
+		$log  = Lifecycle::table_names()[1];
+		$rows = $wpdb->get_col( "SELECT address FROM `{$log}`" ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.DirectDatabaseQuery
+		$this->assertSame( array( '/page' ), $rows );
+	}
+
 	public function test_each_kind_redirects_with_its_status() {
 		foreach ( array( 301, 302, 307 ) as $kind ) {
 			$this->sent = array();

@@ -65,7 +65,10 @@ final class RequestHandler {
 		if ( Guard::is_protected( $path ) ) {
 			return;
 		}
-		$found = Matcher::pick( RuleStore::find( Matcher::keys( $path ) ), $path );
+		// The request's pairs only choose a rule; they are never stored (Must never 7).
+		$pairs    = QueryKey::request_pairs( $split['query'] );
+		$path_key = array() === $pairs ? null : Matcher::path_key( $path );
+		$found    = Matcher::pick( RuleStore::find( Matcher::keys( $path ), $path_key ), $path, $pairs );
 		if ( null === $found ) {
 			return;
 		}
@@ -85,7 +88,9 @@ final class RequestHandler {
 			self::gone();
 			return;
 		}
-		$to = Target::build( (string) $rule['target'], $found['remainder'], $split['query'] );
+		// A query rule sends the target's own query only: the request's pairs are not carried (SPEC F11).
+		$carried = 'query' === $rule['match'] ? '' : $split['query'];
+		$to      = Target::build( (string) $rule['target'], $found['remainder'], $carried );
 		wp_redirect( $to, (int) $rule['kind'], 'Performant Redirects' ); // phpcs:ignore WordPress.Security.SafeRedirect.wp_redirect_wp_redirect -- The owner typed the target; the request never chooses it.
 		self::end();
 	}
