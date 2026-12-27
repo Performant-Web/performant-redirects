@@ -311,4 +311,60 @@ class RequestHandlerTest extends WP_UnitTestCase {
 		$this->visit( '/old' );
 		$this->assertSame( array(), $this->sent );
 	}
+
+	/**
+	 * Runs the 404 log for the request just made, then returns every logged address.
+	 *
+	 * @return string[]
+	 */
+	private function logged_addresses(): array {
+		global $wpdb;
+		\Performant\Redirects\NotFoundLog::handle();
+		$log = Lifecycle::table_names()[1];
+		return $wpdb->get_col( "SELECT address FROM `{$log}`" ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.DirectDatabaseQuery
+	}
+
+	public function test_plus_and_percent20_both_match_a_space_in_a_query_rule() {
+		$this->rule( '/page?q=a b', '/dest' );
+		$this->visit( '/page?q=a+b' );
+		$this->visit( '/page?q=a%20b' );
+		$this->assertSame(
+			array(
+				array( 301, 'http://example.test/dest' ),
+				array( 301, 'http://example.test/dest' ),
+			),
+			$this->sent
+		);
+		$this->sent = array();
+		$this->visit( '/page?q=ab' );
+		$this->assertSame( array(), $this->sent );
+	}
+
+	public function test_a_query_request_never_logs_its_query_string() {
+		$this->rule( '/page?q=a b', '/dest' );
+		$this->visit( '/page?q=a+b' );
+		$this->assertSame( array(), $this->logged_addresses(), 'a redirected request is not logged' );
+		$this->visit( '/page?q=ab' );
+		$this->assertSame( array( '/page' ), $this->logged_addresses(), 'an unmatched request logs its path only' );
+	}
+
+	public function test_an_empty_query_value_matches_only_the_empty_value() {
+		$this->rule( '/page?a=', '/dest' );
+		$this->visit( '/page?a=' );
+		$this->assertSame( array( array( 301, 'http://example.test/dest' ) ), $this->sent );
+		$this->sent = array();
+		$this->visit( '/page?a=1' );
+		$this->visit( '/page' );
+		$this->assertSame( array(), $this->sent );
+	}
+
+	public function test_an_empty_query_value_request_never_logs_its_query_string() {
+		$this->rule( '/page?a=', '/dest' );
+		$this->visit( '/page?a=' );
+		$this->assertSame( array(), $this->logged_addresses(), 'a redirected request is not logged' );
+		$this->visit( '/page?a=1' );
+		$this->assertSame( array( '/page' ), $this->logged_addresses(), 'an unmatched request logs its path only' );
+		$this->visit( '/page' );
+		$this->assertSame( array( '/page' ), $this->logged_addresses(), 'the next unmatched request counts on the same path row' );
+	}
 }
