@@ -256,4 +256,23 @@ class CliTest extends WP_UnitTestCase {
 		$this->assertSame( 0, $this->run_cli( 'hits', array( 'reset' ) ) );
 		$this->assertSame( 0, (int) $wpdb->get_var( 'SELECT hits FROM ' . Lifecycle::table_names()[0] . ' WHERE id = ' . (int) $id ) ); // phpcs:ignore WordPress.DB
 	}
+
+	public function test_hits_reset_clears_last_hit() {
+		global $wpdb;
+		$table = Lifecycle::table_names()[0];
+		$id    = RuleStore::add( array( 'source' => '/a', 'target' => '/b', 'kind' => 301 ) );
+		$wpdb->update( $table, array( 'hits' => 4, 'last_hit' => '2026-01-01 00:00:00' ), array( 'id' => $id ) );
+		$this->run_cli( 'hits', array( 'reset' ) );
+		$this->assertNull( $wpdb->get_var( "SELECT last_hit FROM {$table} WHERE id = " . (int) $id ) ); // phpcs:ignore WordPress.DB
+	}
+
+	public function test_hits_with_an_unknown_argument_errors_and_changes_nothing() {
+		global $wpdb;
+		$table = Lifecycle::table_names()[0];
+		$id    = RuleStore::add( array( 'source' => '/a', 'target' => '/b', 'kind' => 301 ) );
+		$wpdb->update( $table, array( 'hits' => 4, 'last_hit' => '2026-01-01 00:00:00' ), array( 'id' => $id ) );
+		$this->assertSame( 1, $this->run_cli( 'hits', array( 'bogus' ) ) );
+		$this->assertSame( 4, (int) $wpdb->get_var( "SELECT hits FROM {$table} WHERE id = " . (int) $id ) ); // phpcs:ignore WordPress.DB
+		$this->assertSame( '2026-01-01 00:00:00', $wpdb->get_var( "SELECT last_hit FROM {$table} WHERE id = " . (int) $id ) ); // phpcs:ignore WordPress.DB
+	}
 }

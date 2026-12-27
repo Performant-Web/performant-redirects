@@ -324,6 +324,7 @@ class RulesScreenTest extends WP_UnitTestCase {
 		$this->set_hits( $used, 7, '2026-01-02 03:04:00' );
 		$this->set_counting( true );
 		$page = $this->page();
+		$this->assertMatchesRegularExpression( '/' . preg_quote( 'data-colname="Used"', '/' ) . '[^>]*>\s*0\s*</', $page, 'The unused rule shows 0.' );
 		$this->assertStringNotContainsString( 'Not counting', $page );
 		$this->assertStringContainsString( 'Never', $page );
 		$this->assertStringContainsString( '>7<', $page );
@@ -331,13 +332,27 @@ class RulesScreenTest extends WP_UnitTestCase {
 	}
 
 	public function test_never_used_filter_lists_only_zero_hit_rules() {
-		$used = $this->add( '/used', '/b' );
-		$this->add( '/unused', '/b' );
+		$used   = $this->add( '/used', '/b' );
+		$unused = $this->add( '/unused', '/b' );
 		$this->set_hits( $used, 3, '2026-01-02 03:04:00' );
 		$this->set_counting( true );
 		$_GET['never_used'] = '1';
 		$page               = $this->page();
-		$this->assertStringContainsString( '/unused', $page );
-		$this->assertStringNotContainsString( '/used<', $page );
+		$this->assertSame( 1, substr_count( $page, 'name="ids[]"' ), 'One row is listed.' );
+		$this->assertStringContainsString( 'value="' . $unused . '"', $page );
+		$this->assertStringNotContainsString( 'value="' . $used . '"', $page );
+	}
+
+	public function test_reset_counts_without_javascript_resets_the_first_500_by_id() {
+		global $wpdb;
+		$table = Lifecycle::table_names()[0];
+		for ( $i = 1; $i <= 501; $i++ ) {
+			$wpdb->insert( $table, array( 'source' => "/s{$i}", 'target' => '/t', 'kind' => 301, 'match' => 'exact', 'lookup_key' => "k{$i}", 'hits' => 5, 'last_hit' => '2026-01-01 00:00:00', 'created' => '2026-01-01 00:00:00' ) ); // phpcs:ignore WordPress.DB
+		}
+		$ids    = array_map( 'intval', $wpdb->get_col( "SELECT id FROM {$table} ORDER BY id ASC" ) ); // phpcs:ignore WordPress.DB
+		$result = RulesScreen::list_action( array( 'action' => 'reset_counts' ) );
+		$this->assertSame( 'Counts reset for the first 500 redirects. Turn on JavaScript to reset them all.', $result['message'] );
+		$left = array_map( 'intval', $wpdb->get_col( "SELECT id FROM {$table} WHERE hits <> 0 ORDER BY id ASC" ) ); // phpcs:ignore WordPress.DB
+		$this->assertSame( array( $ids[500] ), $left, 'Only the 501st rule keeps its count.' );
 	}
 }

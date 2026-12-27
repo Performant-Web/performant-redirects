@@ -257,7 +257,7 @@ v0.1 takes A. A source that belongs to a live page is shown a warning on save: "
   10. `CsvPorter`: export, import check, batched import.
   11. `RulesScreen`: list table, add and edit form, settings, Tools tab (CORE C3). The Rules tab's list table is `RulesTable` (a `WP_List_Table`, so the screen file stays under 300 lines). The Tools tab is `ToolsTab` and the Settings tab is `SettingsTab`, for the same reason.
   12. `LogScreen`: the 404 table and its actions. The 404 log tab is `LogScreen`, its list table `LogTable`.
-  13. `RestApi`: the routes (CORE C4). The log routes live in `RestApiLog` the hit-reset route in `RestApiHits` and the import and export routes in `RestApiImport`, registered by `RestApi` (the file stays under 300 lines).
+  13. `RestApi`: the routes (CORE C4). The log routes live in `RestApiLog`, the hit-reset route in `RestApiHits` and the import and export routes in `RestApiImport`, registered by `RestApi` (the file stays under 300 lines).
   14. `Cli`: the WP-CLI commands.
   15. `Companions`: detect another redirect module; the pre-fill address.
   16. `Lifecycle` and `Privacy`: create and verify the table, migrations, uninstall, privacy-policy text (CORE C12, C13). The Copy diagnostics fields (Site Health → Info; the Settings-tab box shows the same text), counts and states only (CORE C8), are built by `Diagnostics`, so the `Lifecycle` file stays under 300 lines. The `CREATE TABLE` statements and the check that a migration's columns exist are in `Schema`, called by `Lifecycle`, for the same reason.
@@ -293,7 +293,7 @@ v0.1 takes A. A source that belongs to a live page is shown a warning on save: "
 | `src/Lifecycle`, `src/Schema`, `src/Privacy`, `src/Diagnostics` | §14, F7 | administrator |
 
 - **v0.2 components** (one class each, continuing the list above; **v0.2**):
-  17. `QueryKey`: reads the query string of the request and of a rule's source, sorts the pairs, and builds a query rule's `lookup_key` and its `query_path_key` (the hash of the path alone) for F11. Used by `Normalizer` and `Matcher`; those two get one call each and no new rule.
+  17. `QueryKey`: reads the query string of the request and of a rule's source, sorts the pairs, and builds a query rule's `lookup_key` and its `query_path_key` (the hash of the path alone) for F11. Used by `RequestHandler` (`request_pairs`), `Matcher` (`stored_pairs`), and `RuleStore` and `Guard` (`encode`); no new rule.
   18. `HitCounter`: the single `UPDATE … SET hits = hits + 1, last_hit = …` after a rule is applied, only if the setting is on; the reset in batches (F10).
   19. `AddressWatcher`: remembers a post's address before a save and, after it, asks `Guard` and `RuleStore` to add the automatic rule (F12). Registered only where §10 says.
 - **v0.2 data** (**v0.2**). Two columns and one setting, no new table and nothing outside the database:
