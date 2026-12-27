@@ -324,9 +324,12 @@ check_budget() {
 			echo "$rows" >&2
 			echo "$rows" | awk -F, "NR > 1 { s += \$2 } END { print s + 0 }"
 		}
-		hooks() { w profile hook --all --spotlight --fields=callback,location,query_count --format=csv >&2; }
+		# Diagnostic only: its exit code must not decide the Budget step (set -e would abort it).
+		hooks() { w profile hook --all --spotlight --fields=callback,location,query_count --format=csv >&2 || true; }
 		lower() { a=$(queries); b=$(queries); [ "$a" -le "$b" ] && echo "$a" || echo "$b"; }
 		settle() { w option update $as complete --quiet; w cron event run --due-now --quiet >/dev/null 2>&1 || true; queries >/dev/null; }
+		# Action Scheduler writes this flag only as the plain string "complete" (and deletes it
+		# otherwise), so option update with the text read above restores it exactly.
 		restore() {
 			w plugin activate performant-redirects $net --quiet
 			if [ "$had" = 1 ]; then w option update $as "$start" --quiet; else w option delete $as --quiet >/dev/null 2>&1 || true; fi
