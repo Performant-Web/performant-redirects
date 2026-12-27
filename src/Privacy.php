@@ -30,15 +30,14 @@ final class Privacy {
 	}
 
 	/**
-	 * The suggested text, with the retention the owner chose.
+	 * The suggested text. It names the default and where to change it, and reads no setting: WordPress
+	 * wants it on every admin screen, and the settings option is not autoloaded, so reading it would add
+	 * a query to every one of them (SPEC §10).
 	 */
 	public static function policy_text(): string {
-		$days = max( 1, (int) NotFoundLog::settings()['retention'] );
-
 		$text = __( 'This site keeps a log of addresses visitors asked for that do not exist (404 errors): the address without its query string, the host of the site that linked to it, how many times, and when first and last. It stores no IP address, cookie, browser details or user.', 'performant-redirects' );
-		/* translators: %s: number of days the 404 log keeps an entry. */
-		$kept = _n( 'Entries are deleted after %s day and can be cleared at any time.', 'Entries are deleted after %s days and can be cleared at any time.', $days, 'performant-redirects' );
+		$kept = __( 'Entries are deleted automatically after the number of days chosen under Tools → Redirects → Settings (30 days by default) and can be cleared at any time.', 'performant-redirects' );
 
-		return '<p>' . esc_html( $text . ' ' . sprintf( $kept, number_format_i18n( $days ) ) ) . '</p>';
+		return '<p>' . esc_html( $text . ' ' . $kept ) . '</p>';
 	}
 }
