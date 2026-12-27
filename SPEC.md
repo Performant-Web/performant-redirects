@@ -226,7 +226,7 @@ v0.1 takes A. A source that belongs to a live page is shown a warning on save: "
    - [ ] Given both an exact rule `/page` and a query rule `/page?m=1`, when `/page?m=1` is requested, then the query rule wins; when `/page` is requested, then the plain rule wins. A rule with more pairs beats one with fewer.
    - [ ] Given the request's query string is matched, then it is never stored: the log row for the 404 still holds only the path (Must never 7), and the stored source of a rule is only what the owner typed.
    - [ ] Given a source with more than 5 pairs, a name or value over 100 characters, a bare `?`, an empty name, or an array name such as `a[]=1`, when saved, then it is refused with the reason.
-   - [ ] Given a request with a query string, then the lookup adds one key to the existing `IN (…)` list (at most 13 keys, still one query) and none for a request with no query string.
+   - [ ] Given a request with a query string, then the one lookup becomes `WHERE lookup_key IN (…12 keys…) OR query_path_key = %s` (12 keys plus one indexed path match, still one query), the second part only when the request has a query string; `Matcher` then picks, among the query rules for that path, the one whose pairs are all in the request, most pairs first.
    - [ ] Given rule `/a?x=1` → `/b` and rule `/b` → `/a?x=1`, when the second is saved, then it is refused as a loop (F3 follows the query form).
    - [ ] Given import with a query source, then it is checked like any row; given the export, then the source is written with its query and round-trips.
    - [ ] Given a request whose query matches a rule but the path is a live page, then nothing happens (Design A applies; the F1 warning appears on save).
@@ -293,7 +293,7 @@ v0.1 takes A. A source that belongs to a live page is shown a warning on save: "
 | `src/Lifecycle`, `src/Schema`, `src/Privacy`, `src/Diagnostics` | §14, F7 | administrator |
 
 - **v0.2 components** (one class each, continuing the list above; **v0.2**):
-  17. `QueryKey`: reads the query string of the request and of a rule's source, drops names it should not match, sorts the pairs, and builds the extra lookup key for F11. Used by `Normalizer` and `Matcher`; those two get one call each and no new rule.
+  17. `QueryKey`: reads the query string of the request and of a rule's source, sorts the pairs, and builds a query rule's `lookup_key` and its `query_path_key` (the hash of the path alone) for F11. Used by `Normalizer` and `Matcher`; those two get one call each and no new rule.
   18. `HitCounter`: the single `UPDATE … SET hits = hits + 1, last_hit = …` after a rule is applied, only if the setting is on; the reset in batches (F10).
   19. `AddressWatcher`: remembers a post's address before a save and, after it, asks `Guard` and `RuleStore` to add the automatic rule (F12). Registered only where §10 says.
 - **v0.2 data** (**v0.2**). Two columns and one setting, no new table and nothing outside the database:
@@ -301,7 +301,7 @@ v0.1 takes A. A source that belongs to a live page is shown a warning on save: "
 | Setting / stored data | Where stored | Default | Removed on uninstall? |
 | --- | --- | --- | --- |
 | Rules: `hits` (int, default 0), `last_hit` (datetime, null), `origin` (`manual` or `auto`, default `manual`) | added to table `{prefix}perfredir_rules` by a versioned migration (`dbDelta`; existing rows keep their values and get the defaults) | 0, null, `manual` | yes, with the table |
-| Rules: `match` gains the value `query` (exact path plus query pairs; the `lookup_key` hashes the path and the sorted pairs) | the existing `match` column | none | yes, with the table |
+| Rules: `match` gains the value `query` (exact path plus query pairs; the `lookup_key` hashes the path and the sorted pairs); new column `query_path_key` (char 40, NULL for non-query rules, plain index) holds the hash of the path alone, added in a second versioned step (DB_VERSION 3) | the existing `match` column; `query_path_key` | none | yes, with the table |
 | Settings: count hits, redirect when an address changes (`redirect_on_change`) | the existing option `perfredir_settings` (two more keys) | both off | yes, unless "keep data" |
 | Address changes that made no rule: `{reason, old, new, time}`, newest first, at most 20 (`reason` is `front_page`, `protected`, `loop`, `cap`, `invalid` or `error`) | option `perfredir_skipped_changes`, autoload no | none | yes, with the other options; cleared on dismiss |
 
@@ -327,7 +327,7 @@ v0.1 takes A. A source that belongs to a live page is shown a warning on save: "
 | 404 request, log full | no new row; existing rows still count up; ≤ 3 added queries, the same as an unmatched 404 (F5) | a test with 2,000 rows |
 | Rule lookup time on the large fixture (10,000 rules, 2,000 log rows) | recorded; judged nightly (row 109): the target is under 5 ms for the lookup | nightly large-fixture run |
 | **v0.2** Front-end page that loads normally, with the v0.2 settings on | still +0 queries, 0 bytes of our output, 0 bytes autoloaded, only the same two hook registrations; `AddressWatcher` is not registered | a test counting hooks and queries on a front-end request |
-| **v0.2** A request answered 404 with a query string, no rule matches | still ≤ 3 added queries; the one lookup has at most 13 keys | query-count test |
+| **v0.2** A request answered 404 with a query string, no rule matches | still ≤ 3 added queries; the one lookup has at most 12 keys plus one indexed `query_path_key` match | query-count test |
 | **v0.2** A request that a rule redirects, counting on | 2 added queries: the lookup and one `UPDATE` (none when counting is off, none for `HEAD`) | query-count test |
 | **v0.2** Saving a post with the watcher on | ≤ 3 added queries, on admin or REST only (a lookup, a guard check, one insert) | query-count test on a post save |
 | **v0.2** Hit reset | batches of ≤ 500 rows, ≤ 20 seconds each | job test |
