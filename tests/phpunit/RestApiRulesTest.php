@@ -301,6 +301,45 @@ class RestApiRulesTest extends WP_UnitTestCase {
 		$this->assertSame( 1, $never['total'] );
 	}
 
+	public function test_orderby_hits_asc_and_last_hit_both_ways(): void {
+		global $wpdb;
+		$table = Lifecycle::table_names()[0];
+		$a     = $this->add( '/a', '/x' );
+		$b     = $this->add( '/b', '/x' );
+		$c     = $this->add( '/c', '/x' );
+		$this->set_hits( $a, 2 );
+		$this->set_hits( $b, 9 );
+		$wpdb->update( $table, array( 'last_hit' => '2026-01-01 00:00:00' ), array( 'id' => $a ) );
+		$wpdb->update( $table, array( 'last_hit' => '2026-02-01 00:00:00' ), array( 'id' => $b ) );
+		$ids = static function ( $data ) {
+			return array_column( $data['rules'], 'id' );
+		};
+		$get = function ( $orderby, $order ) use ( $ids ) {
+			return $ids( $this->call( 'GET', '/rules', array( 'orderby' => $orderby, 'order' => $order ) )->get_data() );
+		};
+		$this->assertSame( array( $c, $a, $b ), $get( 'hits', 'asc' ) );
+		$this->assertSame( array( $c, $a, $b ), $get( 'last_hit', 'asc' ), 'NULL last_hit sorts first ascending, as MySQL does.' );
+		$this->assertSame( array( $b, $a, $c ), $get( 'last_hit', 'desc' ), 'NULL last_hit sorts last descending, as MySQL does.' );
+	}
+
+	public function test_reset_clears_last_hit(): void {
+		global $wpdb;
+		$table = Lifecycle::table_names()[0];
+		$id    = $this->add( '/a', '/x' );
+		$wpdb->update( $table, array( 'hits' => 3, 'last_hit' => '2026-01-01 00:00:00' ), array( 'id' => $id ) );
+		$this->call( 'POST', '/rules/hits/reset', array( 'offset' => 0 ) );
+		$this->assertNull( $wpdb->get_var( "SELECT last_hit FROM {$table} WHERE id = " . (int) $id ), 'last_hit is NULL after a reset.' ); // phpcs:ignore WordPress.DB
+	}
+
+	public function test_reset_with_a_missing_table_is_503(): void {
+		global $wpdb;
+		$table = Lifecycle::table_names()[0];
+		$wpdb->query( "DROP TABLE IF EXISTS `{$table}`" ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.DirectDatabaseQuery
+		$response = $this->call( 'POST', '/rules/hits/reset', array( 'offset' => 0 ) );
+		$this->assertSame( 503, $response->get_status() );
+		$this->assertSame( 'perfredir_missing_table', $response->as_error()->get_error_code() );
+	}
+
 	public function test_bad_orderby_is_400(): void {
 		$response = $this->call( 'GET', '/rules', array( 'orderby' => 'bogus' ) );
 		$this->assertSame( 400, $response->get_status() );

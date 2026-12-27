@@ -20,4 +20,25 @@ test.describe( 'Rules tab', () => {
 		await expect( page.locator( '.notice-success' ) ).toContainText( 'deleted' );
 		await expect( page.locator( 'tbody tr', { hasText: '/old-page' } ) ).toHaveCount( 0 );
 	} );
+
+	test( 'Reset counts zeroes every Used cell', async ( { admin, page } ) => {
+		await admin.visitAdminPage( 'tools.php', 'page=performant-redirects&tab=settings' );
+		await page.getByLabel( 'Count how often each rule is used' ).check();
+		await page.getByRole( 'button', { name: 'Save settings' } ).click();
+		await admin.visitAdminPage( 'tools.php', 'page=performant-redirects' );
+		await page.getByLabel( 'Source' ).fill( `/count-me-${ Date.now() }` );
+		await page.getByLabel( 'Target' ).fill( '/counted' );
+		await page.getByRole( 'button', { name: 'Add redirect' } ).click();
+		await expect( page.locator( '.notice-success' ) ).toContainText( 'Saved.' );
+
+		page.on( 'dialog', ( dialog ) => dialog.accept() );
+		await page.locator( '#bulk-action-selector-top' ).selectOption( 'reset_counts' );
+		// The script shows "Counts reset." and reloads at once, so wait for the reload.
+		await Promise.all( [ page.waitForEvent( 'load' ), page.locator( '#doaction' ).click() ] );
+		const cells = page.locator( 'td.column-hits' );
+		const n = await cells.count();
+		for ( let i = 0; i < n; i++ ) {
+			await expect( cells.nth( i ) ).toHaveText( /^\s*0\s*$/ );
+		}
+	} );
 } );
