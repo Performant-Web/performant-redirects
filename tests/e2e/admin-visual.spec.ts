@@ -1,8 +1,8 @@
 import { test, expect } from '@wordpress/e2e-test-utils-playwright';
-import { clearDebugLog, testsCli } from '../utils/debug-log';
-import { setPluginStatus } from '../utils/main-flow';
+import { clearDebugLog, testsCli } from './utils/debug-log';
+import { setPluginStatus } from './utils/main-flow';
 
-// Org pain suite, admin-visual (QUALITY §3, row 131): our four Tools → Redirects tabs, screenshotted
+// Visual suite, admin-visual (QUALITY §3, row 131): our four Tools → Redirects tabs, screenshotted
 // left-to-right and right-to-left and compared with the baselines in admin-visual.spec.ts-snapshots/.
 // The rows are fixed (three rules, two log rows, made with WP-CLI here) so the pixels do not depend on
 // other specs. Dates are the only thing that changes run to run, so they are masked. Baselines are made
@@ -24,7 +24,7 @@ function setRtl( on: boolean ): void {
 	);
 }
 
-test.describe( 'Org pain suite: admin screens, visual', () => {
+test.describe( 'Admin screens, visual', () => {
 	test.describe.configure( { timeout: 300_000 } );
 
 	test.beforeAll( async ( { requestUtils } ) => {
