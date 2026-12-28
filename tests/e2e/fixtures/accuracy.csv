@@ -1,0 +1,6 @@
+source,target,kind,match
+/acc-imp-a-e2e,/t1,301,exact
+/acc-imp-b-e2e,/t2,302,exact
+/acc-imp-c-e2e,/t3,307,exact
+/acc-imp-d-e2e,/t4,301,exact
+,/nowhere,301,exact
