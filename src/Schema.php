@@ -70,7 +70,7 @@ final class Schema {
 	public static function fill_query_path_keys( string $rules ): void {
 		global $wpdb;
 
-		$rows = $wpdb->get_results( "SELECT id, source FROM `{$rules}` WHERE `match` = 'query' AND query_path_key IS NULL", ARRAY_A ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Our own table name, at install only.
+		$rows = $wpdb->get_results( $wpdb->prepare( 'SELECT id, source FROM %i WHERE `match` = %s AND query_path_key IS NULL', $rules, 'query' ), ARRAY_A ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Our own table name, at install only.
 		foreach ( (array) $rows as $row ) {
 			$wpdb->update( $rules, array( 'query_path_key' => Matcher::path_key( (string) strstr( $row['source'] . '?', '?', true ) ) ), array( 'id' => (int) $row['id'] ), array( '%s' ), array( '%d' ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Install only.
 		}
@@ -84,7 +84,7 @@ final class Schema {
 	public static function rules_columns_present( string $rules ): bool {
 		global $wpdb;
 
-		$columns = $wpdb->get_col( "SHOW COLUMNS FROM `{$rules}`" ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Our own table name, at install only.
+		$columns = $wpdb->get_col( $wpdb->prepare( 'SHOW COLUMNS FROM %i', $rules ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Our own table name, at install only.
 		return array() === array_diff( self::ADDED_RULE_COLUMNS, (array) $columns );
 	}
 }

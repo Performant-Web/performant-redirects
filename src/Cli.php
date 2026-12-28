@@ -238,7 +238,7 @@ final class Cli {
 		list( , $table ) = Lifecycle::table_names();
 		$limit           = max( 1, (int) ( $assoc_args['limit'] ?? 20 ) );
 		$rows            = $wpdb->get_results(
-			$wpdb->prepare( "SELECT address, hits, referrer_host, first_seen, last_seen FROM {$table} ORDER BY hits DESC, id ASC LIMIT %d", $limit ),
+			$wpdb->prepare( 'SELECT address, hits, referrer_host, first_seen, last_seen FROM %i ORDER BY hits DESC, id ASC LIMIT %d', $table, $limit ),
 			ARRAY_A
 		);
 		WP_CLI\Utils\format_items( (string) ( $assoc_args['format'] ?? 'table' ), (array) $rows, array( 'address', 'hits', 'referrer_host', 'first_seen', 'last_seen' ) );
