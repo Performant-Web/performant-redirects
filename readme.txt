@@ -58,6 +58,7 @@ A refused rule or a missing id exits with status 1.
 * New setting, off by default: "Count how often each rule is used". With it on, each redirected GET (a 410 included, HEAD not) adds one to the rule's count and sets its last use, in one database write; with it off nothing is written. Changing a rule's source starts its count again; changing its target keeps it. Copy diagnostics shows "Hit counting: On/Off".
 * The Rules list shows "Used" and "Last used" (sortable; "Not counting" while the setting is off), a "Never used" view, and a "Reset counts" bulk action that resets every rule in steps of 500 (this needs JavaScript; without it one click resets only the first 500 rules, and `wp performant-redirects hits reset` resets them all). `wp performant-redirects hits reset` clears every count at once. CSV files never carry counts.
 * Rules made automatically are labelled "Added automatically", and the Rules screen can show only those. Editing one makes it yours, so changing its address back never deletes it. The Rules screen shows one line for each change that was not redirected, until you dismiss it.
+* The release zip no longer includes the repository's SECURITY.md.
 
 = 0.1.0 =
 * Copy diagnostics: a Performant Redirects section in Site Health → Info and a copy box on the Settings tab, with versions, counts and settings only.
