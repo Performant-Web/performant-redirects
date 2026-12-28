@@ -20,12 +20,12 @@ use WP_REST_Server;
  */
 final class RestApiLog {
 	/*
-	 * Fixed statements, so no request text is ever part of the SQL (see LogTable). Arguments: table, search,
-	 * LIKE pattern, column, then the page size and offset.
+	 * Fixed statements, so no request text is ever part of the SQL (see LogTable). Arguments: table, has-search
+	 * flag (0 or 1), LIKE pattern, column, then the page size and offset.
 	 */
-	private const ROWS_ASC  = "SELECT id, address, referrer_host, hits, first_seen, last_seen FROM %i WHERE (%s = '' OR address LIKE %s) ORDER BY %i ASC, id ASC LIMIT %d OFFSET %d";
-	private const ROWS_DESC = "SELECT id, address, referrer_host, hits, first_seen, last_seen FROM %i WHERE (%s = '' OR address LIKE %s) ORDER BY %i DESC, id ASC LIMIT %d OFFSET %d";
-	private const COUNT     = "SELECT COUNT(*) FROM %i WHERE (%s = '' OR address LIKE %s)";
+	private const ROWS_ASC  = 'SELECT id, address, referrer_host, hits, first_seen, last_seen FROM %i WHERE (%d = 0 OR address LIKE %s) ORDER BY %i ASC, id ASC LIMIT %d OFFSET %d';
+	private const ROWS_DESC = 'SELECT id, address, referrer_host, hits, first_seen, last_seen FROM %i WHERE (%d = 0 OR address LIKE %s) ORDER BY %i DESC, id ASC LIMIT %d OFFSET %d';
+	private const COUNT     = 'SELECT COUNT(*) FROM %i WHERE (%d = 0 OR address LIKE %s)';
 
 	/**
 	 * Add the log routes.
@@ -110,19 +110,20 @@ final class RestApiLog {
 		global $wpdb;
 		list( , $table ) = Lifecycle::table_names();
 
-		$search   = (string) $request['search'];
-		$like     = '%' . $wpdb->esc_like( $search ) . '%';
-		$column   = 'last_seen' === $request['orderby'] ? 'last_seen' : 'hits';
-		$asc      = 'asc' === $request['order'];
-		$per_page = (int) $request['per_page'];
-		$offset   = ( (int) $request['page'] - 1 ) * $per_page;
-		$rows     = (array) $wpdb->get_results(
-			$wpdb->prepare( $asc ? self::ROWS_ASC : self::ROWS_DESC, $table, $search, $like, $column, $per_page, $offset ),
+		$search     = (string) $request['search'];
+		$like       = '%' . $wpdb->esc_like( $search ) . '%';
+		$has_search = '' === $search ? 0 : 1;
+		$column     = 'last_seen' === $request['orderby'] ? 'last_seen' : 'hits';
+		$asc        = 'asc' === $request['order'];
+		$per_page   = (int) $request['per_page'];
+		$offset     = ( (int) $request['page'] - 1 ) * $per_page;
+		$rows       = (array) $wpdb->get_results(
+			$wpdb->prepare( $asc ? self::ROWS_ASC : self::ROWS_DESC, $table, $has_search, $like, $column, $per_page, $offset ),
 			ARRAY_A
 		);
-		$total    = (int) $wpdb->get_var( $wpdb->prepare( self::COUNT, $table, $search, $like ) );
-		$all      = '' === $search ? $total : LogPruner::remaining();
-		$clearing = LogPruner::is_clearing();
+		$total      = (int) $wpdb->get_var( $wpdb->prepare( self::COUNT, $table, $has_search, $like ) );
+		$all        = 0 === $has_search ? $total : LogPruner::remaining();
+		$clearing   = LogPruner::is_clearing();
 
 		foreach ( $rows as &$row ) {
 			$row['id']   = (int) $row['id'];

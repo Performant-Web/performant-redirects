@@ -167,6 +167,19 @@ class RestApiRulesTest extends WP_UnitTestCase {
 		$this->assertSame( 400, $this->call( 'GET', '/rules', array( 'per_page' => 500 ) )->get_status() );
 	}
 
+	public function test_a_search_of_only_spaces_finds_only_rules_with_them(): void {
+		global $wpdb;
+		$spaced = $this->add( '/spaced', '/new' );
+		$this->add( '/plain', '/new' );
+		list( $table ) = Lifecycle::table_names();
+		$wpdb->update( $table, array( 'target' => '/two  spaces' ), array( 'id' => $spaced ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+
+		$response = $this->call( 'GET', '/rules', array( 'search' => '  ' ) );
+		$this->assertSame( 200, $response->get_status() );
+		$this->assertSame( array( '/spaced' ), array_column( $response->get_data()['rules'], 'source' ) );
+		$this->assertCount( 2, $this->call( 'GET', '/rules', array( 'search' => '' ) )->get_data()['rules'] );
+	}
+
 	public function test_flatten(): void {
 		$this->add( '/a', '/b' );
 		$first = $this->add( '/b', '/c' );

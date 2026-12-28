@@ -34,10 +34,11 @@ final class RuleStore {
 
 	/*
 	 * The admin list's statements, as fixed text (no request text in the SQL). The filter is the same in each:
-	 * table, search, LIKE pattern, LIKE pattern, origin, origin; then the sort column, if any; then the page.
-	 * An empty search or origin matches every row.
+	 * table, has-search flag, LIKE pattern, LIKE pattern, has-origin flag, origin; then the sort column, if any;
+	 * then the page. The flags are 0 or 1 from PHP, not a SQL test of the text: a padding collation finds
+	 * '  ' = '' true, and a search of only spaces must still search.
 	 */
-	private const LIST_FILTER      = "(%s = '' OR (source LIKE %s OR target LIKE %s)) AND (%s = '' OR origin = %s)";
+	private const LIST_FILTER      = '(%d = 0 OR (source LIKE %s OR target LIKE %s)) AND (%d = 0 OR origin = %s)';
 	private const LIST_COUNT       = 'SELECT COUNT(*) FROM %i WHERE ' . self::LIST_FILTER;
 	private const LIST_COUNT_NEVER = 'SELECT COUNT(*) FROM %i WHERE ' . self::LIST_FILTER . ' AND hits = 0';
 	private const LIST_NEWEST      = 'SELECT * FROM %i WHERE ' . self::LIST_FILTER . ' ORDER BY id DESC LIMIT %d OFFSET %d';
@@ -254,7 +255,7 @@ final class RuleStore {
 		$like     = '%' . $wpdb->esc_like( $search ) . '%';
 		$by_col   = ! $never_used && in_array( $orderby, array( 'hits', 'last_hit' ), true );
 		$origin   = in_array( $origin, self::ORIGINS, true ) ? $origin : '';
-		$where    = array( self::table(), $search, $like, $like, $origin, $origin );
+		$where    = array( self::table(), '' === $search ? 0 : 1, $like, $like, '' === $origin ? 0 : 1, $origin );
 		$columns  = $by_col ? array( $orderby ) : array();
 
 		$total = (int) $wpdb->get_var( $wpdb->prepare( $never_used ? self::LIST_COUNT_NEVER : self::LIST_COUNT, $where ) );

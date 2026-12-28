@@ -141,6 +141,19 @@ class RuleStoreTest extends WP_UnitTestCase {
 		$this->assertSame( 3, RuleStore::count() );
 	}
 
+	public function test_list_filters_by_origin_only_when_the_origin_is_valid() {
+		RuleStore::add( $this->rule( '/m1' ) );
+		RuleStore::insert( RuleStore::validate( $this->rule( '/a1' ) ), 'auto' );
+		RuleStore::add( $this->rule( '/m2' ) );
+
+		$this->assertSame( array( '/m2', '/a1', '/m1' ), wp_list_pluck( RuleStore::list( 1, 50, '', '' )['rows'], 'source' ) );
+		$this->assertSame( array( '/m2', '/a1', '/m1' ), wp_list_pluck( RuleStore::list( 1, 50, '', 'other' )['rows'], 'source' ) );
+		$this->assertSame( array( '/a1' ), wp_list_pluck( RuleStore::list( 1, 50, '', 'auto' )['rows'], 'source' ) );
+		$this->assertSame( array( '/m2', '/m1' ), wp_list_pluck( RuleStore::list( 1, 50, '', 'manual' )['rows'], 'source' ) );
+		$this->assertSame( 1, RuleStore::list( 1, 50, 'm2', 'manual' )['total'] );
+		$this->assertSame( 0, RuleStore::list( 1, 50, 'm2', 'auto' )['total'] );
+	}
+
 	public function test_the_cap_stops_the_next_add() {
 		RuleStore::$cap_override = 3;
 		for ( $i = 1; $i <= 3; $i++ ) {
