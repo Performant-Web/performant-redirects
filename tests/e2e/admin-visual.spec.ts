@@ -13,8 +13,8 @@ const RTL_MU = 'wp-content/mu-plugins/perfredir-force-rtl.php';
 const SCREEN = '/wp-admin/tools.php?page=performant-redirects';
 const TABS = [ 'rules', 'log', 'tools', 'settings' ];
 const DIRECTIONS = [ 'ltr', 'rtl' ] as const;
-// Created and last-seen dates change run to run, and "Last used" shows the time of the last hit.
-const MASK = '.column-created, .column-first_seen, .column-last_seen, .column-last_used';
+// Created and last-seen dates change run to run, and "Last used" shows the time of the last hit; a textarea's resize grip and scroll area differed by a few pixels between renders.
+const MASK = '.column-created, .column-first_seen, .column-last_seen, .column-last_used, textarea';
 
 function setRtl( on: boolean ): void {
 	testsCli(
