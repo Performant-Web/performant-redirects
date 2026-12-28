@@ -90,6 +90,21 @@ class RestApiLogTest extends WP_UnitTestCase {
 		$this->assertSame( array( '/c' ), array_column( $found['rows'], 'address' ) );
 	}
 
+	public function test_a_search_of_only_spaces_finds_only_addresses_with_them(): void {
+		global $wpdb;
+		list( , $table ) = Lifecycle::table_names();
+		$now             = gmdate( 'Y-m-d H:i:s' );
+		foreach ( array( '/two  spaces', '/none' ) as $address ) {
+			$wpdb->insert( $table, array( 'address_key' => sha1( $address ), 'address' => $address, 'hits' => 1, 'first_seen' => $now, 'last_seen' => $now ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+		}
+
+		$response = $this->call( 'GET', '/log', array( 'search' => '  ' ) );
+		$this->assertSame( 200, $response->get_status() );
+		$this->assertSame( array( '/two  spaces' ), array_column( $response->get_data()['rows'], 'address' ) );
+		$this->assertSame( 1, $response->get_data()['total'] );
+		$this->assertSame( 2, $this->call( 'GET', '/log', array( 'search' => '' ) )->get_data()['total'] );
+	}
+
 	public function test_full_at_the_cap(): void {
 		$this->seed( NotFoundLog::MAX_ROWS );
 		$this->assertTrue( $this->call( 'GET', '/log', array( 'per_page' => 1 ) )->get_data()['full'] );

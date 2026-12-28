@@ -31,12 +31,13 @@ final class LogTable extends WP_List_Table {
 	public const PER_PAGE = 50;
 
 	/*
-	 * Fixed statements, so no request text is ever part of the SQL. Arguments: table, search, LIKE pattern,
-	 * column (hits or last_seen), then the page size and offset. An empty search matches every row.
+	 * Fixed statements, so no request text is ever part of the SQL. Arguments: table, has-search flag, LIKE
+	 * pattern, column (hits or last_seen), then the page size and offset. The flag is 0 for an empty search,
+	 * which matches every row, and 1 otherwise; it is set in PHP because a padding collation finds '  ' = ''.
 	 */
-	private const ROWS_ASC  = "SELECT id, address, referrer_host, hits, first_seen, last_seen FROM %i WHERE (%s = '' OR address LIKE %s) ORDER BY %i ASC, id ASC LIMIT %d OFFSET %d";
-	private const ROWS_DESC = "SELECT id, address, referrer_host, hits, first_seen, last_seen FROM %i WHERE (%s = '' OR address LIKE %s) ORDER BY %i DESC, id ASC LIMIT %d OFFSET %d";
-	private const COUNT     = "SELECT COUNT(*) FROM %i WHERE (%s = '' OR address LIKE %s)";
+	private const ROWS_ASC  = 'SELECT id, address, referrer_host, hits, first_seen, last_seen FROM %i WHERE (%d = 0 OR address LIKE %s) ORDER BY %i ASC, id ASC LIMIT %d OFFSET %d';
+	private const ROWS_DESC = 'SELECT id, address, referrer_host, hits, first_seen, last_seen FROM %i WHERE (%d = 0 OR address LIKE %s) ORDER BY %i DESC, id ASC LIMIT %d OFFSET %d';
+	private const COUNT     = 'SELECT COUNT(*) FROM %i WHERE (%d = 0 OR address LIKE %s)';
 
 	/**
 	 * Build the table.
@@ -63,15 +64,16 @@ final class LogTable extends WP_List_Table {
 		$orderby = isset( $_GET['orderby'] ) && 'last_seen' === $_GET['orderby'] ? 'last_seen' : 'hits'; // phpcs:ignore WordPress.Security.NonceVerification.Recommended
 		$asc     = isset( $_GET['order'] ) && 'asc' === $_GET['order']; // phpcs:ignore WordPress.Security.NonceVerification.Recommended
 		$like    = '%' . $wpdb->esc_like( $search ) . '%';
+		$flag    = '' === $search ? 0 : 1;
 
 		$this->_column_headers = array( $this->get_columns(), array(), $this->get_sortable_columns(), 'address' );
 		$this->items           = (array) $wpdb->get_results(
-			$wpdb->prepare( $asc ? self::ROWS_ASC : self::ROWS_DESC, $table, $search, $like, $orderby, self::PER_PAGE, ( $paged - 1 ) * self::PER_PAGE ),
+			$wpdb->prepare( $asc ? self::ROWS_ASC : self::ROWS_DESC, $table, $flag, $like, $orderby, self::PER_PAGE, ( $paged - 1 ) * self::PER_PAGE ),
 			ARRAY_A
 		);
 		$this->set_pagination_args(
 			array(
-				'total_items' => (int) $wpdb->get_var( $wpdb->prepare( self::COUNT, $table, $search, $like ) ),
+				'total_items' => (int) $wpdb->get_var( $wpdb->prepare( self::COUNT, $table, $flag, $like ) ),
 				'per_page'    => self::PER_PAGE,
 			)
 		);
