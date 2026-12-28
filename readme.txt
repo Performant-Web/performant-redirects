@@ -11,7 +11,15 @@ Send one address to another, and see the 404s visitors hit. Adds no database que
 
 == Description ==
 
-Performant Redirects is in development and not yet released.
+Performant Redirects sends an old address to a new one with a 301, 302 or 307 redirect, or answers it with 410 Gone. It also records the addresses visitors ask for that do not exist, so you can see which old links matter.
+
+Add rules on the Tools → Redirects screen, from the command line, or by importing a CSV file. A rule runs only when WordPress would answer a request with "not found", so a page that loads normally runs no plugin query.
+
+Rules can also match query-string values such as `/page?m=1`. Two optional settings are off by default: count how often each rule is used, and add a redirect when a published post or page changes its address.
+
+== External services ==
+
+Performant Redirects does not send anything to an outside service. It makes no outside requests, and it has no telemetry.
 
 == Frequently Asked Questions ==
 
@@ -24,7 +32,7 @@ If your site uses a page cache or CDN, a new rule may not apply until that cache
 Browsers remember a 301 for a long time: visitors who already followed it may still be sent on.
 
 = How can another plugin link to a pre-filled add form? =
-Link to `tools.php?page=performant-redirects&add_source=/old&add_target=/new` on the site's admin. An administrator sees the Rules tab with the Add form filled in. Nothing is saved until they press Add redirect.
+Link to `/wp-admin/tools.php?page=performant-redirects&add_source=/old&add_target=/new`. An administrator who opens that link sees the Rules tab with the Add form filled in. Nothing is saved until they press Add redirect.
 
 == WP-CLI ==
 
@@ -36,6 +44,7 @@ Link to `tools.php?page=performant-redirects&add_source=/old&add_target=/new` on
 * `wp performant-redirects log [--limit=<n>] [--format=<table|csv|json>]`
 * `wp performant-redirects log clear [--yes]`
 * `wp performant-redirects prune`
+* `wp performant-redirects hits reset`
 
 A refused rule or a missing id exits with status 1.
 
@@ -43,16 +52,16 @@ A refused rule or a missing id exits with status 1.
 
 = 0.2.0 =
 * In development.
-* Query rules (`/page?m=1`) now apply on a 404: found in the same single lookup (schema version 3 adds an indexed `query_path_key` column), beat a plain rule for that path, more pairs first. The request's own query is matched but never stored or added to the redirect.
-* Upgrade: the rules table gains hit count, last hit and origin columns (schema version 2); existing rules keep their values.
+* Query rules (`/page?m=1`) now apply when a visitor asks for a missing page. A query rule is used before a plain rule for the same path, and a rule with more matching values is used first. The visitor's own query string is matched but never stored or copied to the redirect.
+* Upgrade: your existing rules are kept as they are. Each rule gets a hit count, a last-used date and a record of whether you or the plugin made it.
 * New setting, off by default: when a published post or page changes its address, add a 301 from the old address. It runs only where posts are saved (admin, REST, WP-CLI, cron), never on a visitor's page. Changes it could not redirect (a protected address, the front page, a loop, the rule cap) are kept, at most 20, for the Rules screen.
 * New setting, off by default: "Count how often each rule is used". With it on, each redirected GET (a 410 included, HEAD not) adds one to the rule's count and sets its last use, in one database write; with it off nothing is written. Changing a rule's source starts its count again; changing its target keeps it. Copy diagnostics shows "Hit counting: On/Off".
-* The Rules list shows "Used" and "Last used" (sortable; "Not counting" while the setting is off), a "Never used" view, and a "Reset counts" bulk action that resets every rule in steps of 500 (this needs JavaScript; without it one click resets only the first 500 rules, and `wp performant-redirects hits reset` resets them all). Also `wp performant-redirects hits reset` and `POST /rules/hits/reset`. CSV files never carry counts.
+* The Rules list shows "Used" and "Last used" (sortable; "Not counting" while the setting is off), a "Never used" view, and a "Reset counts" bulk action that resets every rule in steps of 500 (this needs JavaScript; without it one click resets only the first 500 rules, and `wp performant-redirects hits reset` resets them all). `wp performant-redirects hits reset` clears every count at once. CSV files never carry counts.
 * Rules made automatically are labelled "Added automatically", and the Rules screen can show only those. Editing one makes it yours, so changing its address back never deletes it. The Rules screen shows one line for each change that was not redirected, until you dismiss it.
 
 = 0.1.0 =
 * Copy diagnostics: a Performant Redirects section in Site Health → Info and a copy box on the Settings tab, with versions, counts and settings only.
-* Uninstall removes the tables, settings and scheduled events on every site of a network, unless "Keep redirects and the log when the plugin is deleted" is ticked.
+* Uninstall removes the scheduled log clean-up on every site of a network. It also removes the redirect and log tables, the settings and the stored counts, unless "Keep redirects and the log when the plugin is deleted" is ticked; with it ticked, those stay.
 * Privacy: suggested privacy-policy text saying what the 404 log keeps and for how long.
 * WP-CLI: list, add, delete, import, export, log, log clear and prune.
 * WP-CLI: import of a directory or missing file exits 1 with "Cannot read"; import and export name a missing table.

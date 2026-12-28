@@ -6,10 +6,10 @@
 | Slug | `performant-redirects` (free on WordPress.org: yes, checked 2026-12-25; the plugin URL redirects to search) |
 | Status | approved 2026-12-25 |
 | Category | search-growth |
-| Last updated | 2026-12-26 (v0.2 added) |
+| Last updated | 2026-12-28 (release gate: §9, §13 and §14 matched to the code on main) |
 | Minimum versions | WordPress 6.8, PHP 8.0 (factory `research/PRODUCTION_PROFILE.md`) |
 | Research | factory `research/performant-redirects.md` |
-| Prefix | `perfredir_` (options, hooks, table); REST `performant-redirects/v1`; namespace `Performant\Redirects`; constant `PERFORMANT_REDIRECTS_VERSION` |
+| Prefix | `perfredir_` (options, hooks, table); REST `performant-redirects/v1`; namespace `Performant\Redirects`; constant `PERFREDIR_VERSION` |
 
 ## 1. One-liner
 
@@ -267,12 +267,15 @@ v0.1 takes A. A source that belongs to a live page is shown a warning on save: "
 
 | Setting / stored data | Where stored | Default | Removed on uninstall? |
 | --- | --- | --- | --- |
-| Rules: id, `lookup_key` (char 40, unique), `source` (varchar 1000), `match` (exact or wildcard), `target` (varchar 2000), `kind` (301, 302, 307, 410), `created` | table `{prefix}perfredir_rules`, unique index on `lookup_key` | empty | yes, unless "keep data" |
+| Rules: id, `lookup_key` (char 40, unique), `source` (varchar 1000), `match` (exact, wildcard or query), `target` (varchar 2000), `kind` (301, 302, 307, 410), `created`, `hits` (int, starts at 0), `last_hit` (datetime, null until used), `origin` (`manual` or `auto`, the latter for a rule AddressWatcher made), `query_path_key` (char 40, set on query rules only: the path without its query) | table `{prefix}perfredir_rules`, unique index on `lookup_key`, index on `query_path_key` | empty | yes, unless "keep data" |
 | 404 log: id, `address_key` (char 40, unique), `address` (varchar 255, path only), `referrer_host` (varchar 191, the latest), `hits` (int), `first_seen`, `last_seen` | table `{prefix}perfredir_log`, unique index on `address_key`, index on `last_seen` and on `hits` | empty | yes, unless "keep data" |
-| Settings: retention days (7, 30, 90), ignore list (extensions and paths), keep data on uninstall | one option `perfredir_settings`, autoload `no` | 30 days; images, scripts, styles, fonts, `favicon.ico`, `robots.txt`, `apple-touch-icon*`; off | yes, unless "keep data" |
+| Settings: retention days (7, 30, 90), ignore list (extensions and paths), keep data on uninstall, redirect on address change (`redirect_on_change`), count hits (`count_hits`) | one option `perfredir_settings`, autoload `no` | 30 days; images, scripts, styles, fonts, `favicon.ico`, `robots.txt`, `apple-touch-icon*`; keep data, redirect on address change and count hits all off | yes, unless "keep data" |
+| Skipped address changes: at most 20 changes AddressWatcher could not redirect, shown on the Rules screen until dismissed | option `perfredir_skipped_changes`, autoload `no` | empty | yes, unless "keep data" |
+| Short-lived notices and results: `perfredir_notice_{user}` (120 s), `perfredir_check_{user}` (CSV check, 300 s), `perfredir_import_*` (import progress), `perfredir_prune_lock` (60 s lock) | transients | not kept beyond their time | yes, unless "keep data" (they also expire) |
 | Schema version | option `perfredir_db_version`, autoload `no`, read only on activation and on our own screen's `admin_init` (no other admin screen gets a query) | not set | yes |
 | Log row count | option `perfredir_log_rows`, autoload `no` | 0 | yes |
-| Prune job | one scheduled event, daily | on while the log has rows | yes |
+| Prune job | one scheduled event, daily (`perfredir_prune`) | on while the log has rows | yes |
+| "Clear log" job | scheduled single steps (`perfredir_clear_log`), in batches of 500 | only while a clear is running | yes |
 
   Autoloaded data added: none (STANDARDS §4.3).
 - **REST** (`performant-redirects/v1`; all `manage_options` and a REST nonce): `GET/POST /rules`, `PUT/DELETE /rules/{id}`, `POST /rules/{id}/flatten` (point a chain to its end), `GET /log`, `DELETE /log` and `DELETE /log/{id}`, `POST /log/{id}/ignore`, `POST /import/check`, `POST /import` (the next 500 checked rows, by token; repeat until `next_offset` is null), `DELETE /import/{token}` (cancel), `GET /export`. Responses use CORE C4's error shape.
@@ -376,7 +379,7 @@ Edge cases to test: empty log; empty rule list; a source with a space, a plus si
 ## 13. Privacy, security and outside connections
 
 - **Outside requests: none.** No feature makes one. The readme's "External services" section says so.
-- **Personal data.** The 404 log stores a requested path, which a visitor chose and which may, rarely, contain personal text (for example an email address typed into a link). So: query strings are never stored; paths are cut at 255 characters; the log keeps no IP, cookie, user agent or user; the retention default is 30 days; "Clear log" is always on the screen. Because an address cannot be tied to a person, there is no exporter or eraser entry; the privacy-policy suggestion text (`wp_add_privacy_policy_content`) states what the log holds, that entries are deleted after the retention set on the Settings tab (30 days by default) and how to clear it. The text names no number from the settings, because WordPress reads it on every admin screen and the settings option is not autoloaded (§10: +0 queries there). The referrer host is the site that linked to a page (host only).
+- **Personal data.** The 404 log stores a requested path, which a visitor chose and which may, rarely, contain personal text (for example an email address typed into a link). So: query strings are never stored; paths are cut at 255 characters; the log keeps no IP, cookie, user agent or user; the retention default is 30 days; "Clear log" is always on the screen. Because an address cannot be tied to a person, there is no exporter or eraser entry; the privacy-policy suggestion text (`wp_add_privacy_policy_content`) states what the log holds, that entries are deleted after the retention set on the Settings tab (30 days by default) and how to clear it. The text is a fixed string: it names the default of 30 days and says the period can be changed on the Settings tab. It reads no setting, so it costs no query on any admin screen (§10). The referrer host is the site that linked to a page (host only).
 - **Capability and nonce.** `manage_options` for every screen and route (the command line runs as the server user); REST uses the REST nonce; forms use `wp_nonce_field`. The pre-fill address is a GET that changes nothing. All output is escaped (`esc_url`, `esc_html`, `esc_attr`); every input is sanitised (the stored target is validated with `wp_http_validate_url` or as a path on this site). Redirects are sent with `wp_redirect` and the owner-typed host, never `wp_safe_redirect` with request-chosen text (Must never 6); the `x_redirect_by` header names the plugin.
 - **Abuse.** The log write is the cost an attacker can make us pay; the cap and the single upsert bound it (§10).
 
@@ -385,7 +388,7 @@ Edge cases to test: empty log; empty rule list; a source with a space, a plus si
 - **Install:** creates both tables with `dbDelta` and verifies them; a failure shows on our screen, never as a fatal. No notice outside our screens (design-guidance 6).
 - **Upgrade:** versioned, idempotent migrations tested from each released version (STANDARDS §5.2).
 - **Deactivate:** stops the prune event; redirects nothing; keeps all data.
-- **Uninstall:** removes both tables, the options, the transients and the scheduled events, on every site of a network (100 sites at a time). A site where "keep data" is ticked keeps its tables and options; only its events go. Nothing is written outside the database, so nothing else remains.
+- **Uninstall:** removes both tables, the options, the transients and the scheduled events, on every site of a network (100 sites at a time). A site where "keep data" is ticked keeps its tables, options and transients; only its events go. Nothing is written outside the database, so nothing else remains.
 
 ## 15. Open questions
 
