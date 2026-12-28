@@ -29,6 +29,8 @@ SPEC.md
 ROADMAP.md
 README.md
 SECURITY.md
+# Maintainer notes: they cite SPEC.md, which is not in the zip.
+docs
 .wporg-readiness.json
 .dev.env
 .dev.state
