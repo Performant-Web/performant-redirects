@@ -32,6 +32,28 @@ final class RuleStore {
 	 */
 	public const ORIGINS = array( 'auto', 'manual' );
 
+	/*
+	 * The admin list's statements, as fixed text (no request text in the SQL). The filter is the same in each:
+	 * table, search, LIKE pattern, LIKE pattern, origin, origin; then the sort column, if any; then the page.
+	 * An empty search or origin matches every row.
+	 */
+	private const LIST_FILTER      = "(%s = '' OR (source LIKE %s OR target LIKE %s)) AND (%s = '' OR origin = %s)";
+	private const LIST_COUNT       = 'SELECT COUNT(*) FROM %i WHERE ' . self::LIST_FILTER;
+	private const LIST_COUNT_NEVER = 'SELECT COUNT(*) FROM %i WHERE ' . self::LIST_FILTER . ' AND hits = 0';
+	private const LIST_NEWEST      = 'SELECT * FROM %i WHERE ' . self::LIST_FILTER . ' ORDER BY id DESC LIMIT %d OFFSET %d';
+	private const LIST_NEVER_USED  = 'SELECT * FROM %i WHERE ' . self::LIST_FILTER . ' AND hits = 0 ORDER BY created ASC, id ASC LIMIT %d OFFSET %d';
+
+	private const LIST_BY_COLUMN_ASC  = 'SELECT * FROM %i WHERE ' . self::LIST_FILTER . ' ORDER BY %i ASC, id DESC LIMIT %d OFFSET %d';
+	private const LIST_BY_COLUMN_DESC = 'SELECT * FROM %i WHERE ' . self::LIST_FILTER . ' ORDER BY %i DESC, id DESC LIMIT %d OFFSET %d';
+
+	/*
+	 * The one lookup, as fixed text. Arguments: the count-hits LIKE pattern, the options table, the rules table,
+	 * then MAX_KEYS keys (padded with a repeat of the first). A path key adds the last argument. The count-hits
+	 * flag rides on this query, so the setting costs none of its own (SPEC §10).
+	 */
+	private const FIND_KEYS         = "SELECT *, (SELECT option_value LIKE %s FROM %i WHERE option_name = 'perfredir_settings' LIMIT 1) AS count_hits FROM %i WHERE lookup_key IN (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)";
+	private const FIND_KEYS_OR_PATH = self::FIND_KEYS . ' OR query_path_key = %s';
+
 	/**
 	 * Test-only seam: a lower cap. Null means MAX_RULES.
 	 *
@@ -116,8 +138,8 @@ final class RuleStore {
 			return;
 		}
 		global $wpdb;
-		$marks = implode( ', ', array_fill( 0, count( $ids ), '%d' ) );
-		$wpdb->query( $wpdb->prepare( 'DELETE FROM ' . self::table() . " WHERE origin = 'auto' AND id IN ({$marks})", $ids ) ); // phpcs:ignore WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare -- The %d marks are built above, one per id.
+		// One statement for the whole list: FIND_IN_SET takes the ids as one placeholder (intval above).
+		$wpdb->query( $wpdb->prepare( "DELETE FROM %i WHERE origin = 'auto' AND FIND_IN_SET(id, %s)", self::table(), implode( ',', $ids ) ) );
 	}
 
 	/**
@@ -188,7 +210,7 @@ final class RuleStore {
 			return $missing;
 		}
 		global $wpdb;
-		$row = $wpdb->get_row( $wpdb->prepare( 'SELECT * FROM ' . self::table() . ' WHERE id = %d', (int) $id ), ARRAY_A );
+		$row = $wpdb->get_row( $wpdb->prepare( 'SELECT * FROM %i WHERE id = %d', self::table(), (int) $id ), ARRAY_A );
 
 		return is_array( $row ) ? self::typed( $row ) : null;
 	}
@@ -205,7 +227,7 @@ final class RuleStore {
 		}
 		global $wpdb;
 
-		return (int) $wpdb->get_var( 'SELECT COUNT(*) FROM ' . self::table() );
+		return (int) $wpdb->get_var( $wpdb->prepare( 'SELECT COUNT(*) FROM %i', self::table() ) );
 	}
 
 	/**
@@ -228,23 +250,21 @@ final class RuleStore {
 		global $wpdb;
 		$per_page = max( 1, (int) $per_page );
 		$offset   = ( max( 1, (int) $page ) - 1 ) * $per_page;
-		$like     = '%' . $wpdb->esc_like( (string) $search ) . '%';
-		$where    = '' === (string) $search ? '1=1' : $wpdb->prepare( '(source LIKE %s OR target LIKE %s)', $like, $like );
-		if ( in_array( $origin, self::ORIGINS, true ) ) {
-			$where .= $wpdb->prepare( ' AND origin = %s', $origin );
-		}
+		$search   = (string) $search;
+		$like     = '%' . $wpdb->esc_like( $search ) . '%';
+		$by_col   = ! $never_used && in_array( $orderby, array( 'hits', 'last_hit' ), true );
+		$origin   = in_array( $origin, self::ORIGINS, true ) ? $origin : '';
+		$where    = array( self::table(), $search, $like, $like, $origin, $origin );
+		$columns  = $by_col ? array( $orderby ) : array();
 
-		$sort = 'id DESC';
-		if ( $never_used ) {
-			$where .= ' AND hits = 0';
-			$sort   = 'created ASC, id ASC';
-		} elseif ( in_array( $orderby, array( 'hits', 'last_hit' ), true ) ) {
-			$sort = $orderby . ( 'asc' === strtolower( $order ) ? ' ASC' : ' DESC' ) . ', id DESC';
-		}
-
-		$total = (int) $wpdb->get_var( 'SELECT COUNT(*) FROM ' . self::table() . " WHERE {$where}" );
+		$total = (int) $wpdb->get_var( $wpdb->prepare( $never_used ? self::LIST_COUNT_NEVER : self::LIST_COUNT, $where ) );
+		$asc   = 'asc' === strtolower( $order );
+		$args  = array_merge( $where, $columns, array( $per_page, $offset ) );
 		$rows  = $wpdb->get_results(
-			$wpdb->prepare( 'SELECT * FROM ' . self::table() . " WHERE {$where} ORDER BY {$sort} LIMIT %d OFFSET %d", $per_page, $offset ),
+			$wpdb->prepare(
+				$never_used ? self::LIST_NEVER_USED : ( $by_col ? ( $asc ? self::LIST_BY_COLUMN_ASC : self::LIST_BY_COLUMN_DESC ) : self::LIST_NEWEST ),
+				...$args
+			),
 			ARRAY_A
 		);
 
@@ -267,7 +287,7 @@ final class RuleStore {
 		}
 		global $wpdb;
 		$was  = $wpdb->suppress_errors( $table_checked ? true : $wpdb->suppress_errors );
-		$rows = $wpdb->get_results( 'SELECT * FROM ' . self::table() . ' ORDER BY id DESC LIMIT ' . (int) self::MAX_RULES, ARRAY_A );
+		$rows = $wpdb->get_results( $wpdb->prepare( 'SELECT * FROM %i ORDER BY id DESC LIMIT %d', self::table(), self::MAX_RULES ), ARRAY_A );
 		$wpdb->suppress_errors( $was );
 
 		return array_map( array( self::class, 'typed' ), (array) $rows );
@@ -286,13 +306,16 @@ final class RuleStore {
 			return array();
 		}
 		global $wpdb;
-		$marks = implode( ', ', array_fill( 0, count( $keys ), '%s' ) );
-		$was   = $wpdb->suppress_errors( true );
-		// The count-hits flag rides on the same query, so the setting costs none of its own (SPEC §10).
-		$flag = HitCounter::flag_sql();
-		$more = null === $path_key ? '' : ' OR query_path_key = %s';
-		$args = null === $path_key ? $keys : array_merge( $keys, array( $path_key ) );
-		$rows = $wpdb->get_results( $wpdb->prepare( 'SELECT *, ' . $flag . ' AS ' . HitCounter::SETTING . ' FROM ' . self::table() . " WHERE lookup_key IN ({$marks}){$more}", $args ), ARRAY_A ); // phpcs:ignore WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare -- The %s marks are built above, one per key.
+		// One fixed statement: the key list is padded to MAX_KEYS with a repeat of the first key (same rows, same index use).
+		$padded = array_pad( $keys, Matcher::MAX_KEYS, $keys[0] );
+		$args   = array_merge(
+			array( HitCounter::flag_needle(), $wpdb->options, self::table() ),
+			$padded,
+			null === $path_key ? array() : array( $path_key )
+		);
+
+		$was  = $wpdb->suppress_errors( true );
+		$rows = $wpdb->get_results( $wpdb->prepare( null === $path_key ? self::FIND_KEYS : self::FIND_KEYS_OR_PATH, ...$args ), ARRAY_A );
 		$wpdb->suppress_errors( $was );
 		if ( ! is_array( $rows ) ) {
 			return array();
@@ -471,7 +494,7 @@ final class RuleStore {
 	private static function id_for_key( $key ) {
 		global $wpdb;
 
-		return (int) $wpdb->get_var( $wpdb->prepare( 'SELECT id FROM ' . self::table() . ' WHERE lookup_key = %s', $key ) );
+		return (int) $wpdb->get_var( $wpdb->prepare( 'SELECT id FROM %i WHERE lookup_key = %s', self::table(), $key ) );
 	}
 
 	/**

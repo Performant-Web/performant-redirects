@@ -19,6 +19,13 @@ use WP_REST_Server;
  * Part of RestApi: list, clear, delete and ignore. "Clear" only schedules LogPruner's steps.
  */
 final class RestApiLog {
+	/*
+	 * Fixed statements, so no request text is ever part of the SQL (see LogTable). Arguments: table, search,
+	 * LIKE pattern, column, then the page size and offset.
+	 */
+	private const ROWS_ASC  = "SELECT id, address, referrer_host, hits, first_seen, last_seen FROM %i WHERE (%s = '' OR address LIKE %s) ORDER BY %i ASC, id ASC LIMIT %d OFFSET %d";
+	private const ROWS_DESC = "SELECT id, address, referrer_host, hits, first_seen, last_seen FROM %i WHERE (%s = '' OR address LIKE %s) ORDER BY %i DESC, id ASC LIMIT %d OFFSET %d";
+	private const COUNT     = "SELECT COUNT(*) FROM %i WHERE (%s = '' OR address LIKE %s)";
 
 	/**
 	 * Add the log routes.
@@ -103,20 +110,18 @@ final class RestApiLog {
 		global $wpdb;
 		list( , $table ) = Lifecycle::table_names();
 
-		$where = '';
-		if ( '' !== (string) $request['search'] ) {
-			$where = $wpdb->prepare( 'WHERE address LIKE %s', '%' . $wpdb->esc_like( (string) $request['search'] ) . '%' );
-		}
+		$search   = (string) $request['search'];
+		$like     = '%' . $wpdb->esc_like( $search ) . '%';
 		$column   = 'last_seen' === $request['orderby'] ? 'last_seen' : 'hits';
-		$dir      = 'asc' === $request['order'] ? 'ASC' : 'DESC';
+		$asc      = 'asc' === $request['order'];
 		$per_page = (int) $request['per_page'];
 		$offset   = ( (int) $request['page'] - 1 ) * $per_page;
 		$rows     = (array) $wpdb->get_results(
-			$wpdb->prepare( "SELECT id, address, referrer_host, hits, first_seen, last_seen FROM {$table} {$where} ORDER BY {$column} {$dir}, id ASC LIMIT %d OFFSET %d", $per_page, $offset ),
+			$wpdb->prepare( $asc ? self::ROWS_ASC : self::ROWS_DESC, $table, $search, $like, $column, $per_page, $offset ),
 			ARRAY_A
 		);
-		$total    = (int) $wpdb->get_var( "SELECT COUNT(*) FROM {$table} {$where}" );
-		$all      = '' === $where ? $total : LogPruner::remaining();
+		$total    = (int) $wpdb->get_var( $wpdb->prepare( self::COUNT, $table, $search, $like ) );
+		$all      = '' === $search ? $total : LogPruner::remaining();
 		$clearing = LogPruner::is_clearing();
 
 		foreach ( $rows as &$row ) {
@@ -205,7 +210,7 @@ final class RestApiLog {
 		}
 		global $wpdb;
 		list( , $table ) = Lifecycle::table_names();
-		$address         = $wpdb->get_var( $wpdb->prepare( "SELECT address FROM {$table} WHERE id = %d", $id ) );
+		$address         = $wpdb->get_var( $wpdb->prepare( 'SELECT address FROM %i WHERE id = %d', $table, $id ) );
 		if ( null === $address ) {
 			return self::not_found();
 		}

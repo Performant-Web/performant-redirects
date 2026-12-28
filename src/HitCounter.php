@@ -34,7 +34,7 @@ final class HitCounter {
 		// A failed write (an old table without the columns) must never stop the redirect or show an error.
 		$was = $wpdb->suppress_errors( true );
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Our own table; one write with no read first.
-		$wpdb->query( $wpdb->prepare( "UPDATE {$table} SET hits = hits + 1, last_hit = %s WHERE id = %d", current_time( 'mysql', true ), (int) $rule['id'] ) );
+		$wpdb->query( $wpdb->prepare( 'UPDATE %i SET hits = hits + 1, last_hit = %s WHERE id = %d', $table, current_time( 'mysql', true ), (int) $rule['id'] ) );
 		$wpdb->suppress_errors( $was );
 	}
 
@@ -48,14 +48,13 @@ final class HitCounter {
 	}
 
 	/**
-	 * The SQL that reads the setting inside another query: 1 when on, 0 or NULL when off.
+	 * The LIKE pattern that finds the setting, saved as true, in the stored option. RuleStore::find uses it
+	 * inside its own query, where the setting reads 1 when on and 0 when off.
 	 */
-	public static function flag_sql(): string {
+	public static function flag_needle(): string {
 		global $wpdb;
 		// The option is stored serialised; a saved true reads `s:10:"count_hits";b:1;`.
-		$needle = '%' . $wpdb->esc_like( serialize( self::SETTING ) . 'b:1;' ) . '%'; // phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.serialize_serialize -- Matches how WordPress stores the option.
-
-		return $wpdb->prepare( "(SELECT option_value LIKE %s FROM {$wpdb->options} WHERE option_name = 'perfredir_settings' LIMIT 1)", $needle );
+		return '%' . $wpdb->esc_like( serialize( self::SETTING ) . 'b:1;' ) . '%'; // phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.serialize_serialize -- Matches how WordPress stores the option.
 	}
 
 	/**
@@ -74,12 +73,12 @@ final class HitCounter {
 		$table  = Lifecycle::table_names()[0];
 		$offset = max( 0, $offset );
 		// phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Our own table; the ids come from our own query.
-		$ids = $wpdb->get_col( $wpdb->prepare( "SELECT id FROM {$table} ORDER BY id ASC LIMIT %d OFFSET %d", self::BATCH, $offset ) );
+		$ids = $wpdb->get_col( $wpdb->prepare( 'SELECT id FROM %i ORDER BY id ASC LIMIT %d OFFSET %d', $table, self::BATCH, $offset ) );
 		if ( array() === $ids ) {
 			return null;
 		}
 		$ids = implode( ',', array_map( 'intval', $ids ) );
-		$wpdb->query( "UPDATE {$table} SET hits = 0, last_hit = NULL WHERE id IN ({$ids})" );
+		$wpdb->query( $wpdb->prepare( 'UPDATE %i SET hits = 0, last_hit = NULL WHERE FIND_IN_SET(id, %s)', $table, $ids ) );
 		// phpcs:enable
 
 		return self::BATCH <= substr_count( $ids, ',' ) + 1 ? $offset + self::BATCH : null;

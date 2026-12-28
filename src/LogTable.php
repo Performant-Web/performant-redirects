@@ -30,6 +30,14 @@ final class LogTable extends WP_List_Table {
 	 */
 	public const PER_PAGE = 50;
 
+	/*
+	 * Fixed statements, so no request text is ever part of the SQL. Arguments: table, search, LIKE pattern,
+	 * column (hits or last_seen), then the page size and offset. An empty search matches every row.
+	 */
+	private const ROWS_ASC  = "SELECT id, address, referrer_host, hits, first_seen, last_seen FROM %i WHERE (%s = '' OR address LIKE %s) ORDER BY %i ASC, id ASC LIMIT %d OFFSET %d";
+	private const ROWS_DESC = "SELECT id, address, referrer_host, hits, first_seen, last_seen FROM %i WHERE (%s = '' OR address LIKE %s) ORDER BY %i DESC, id ASC LIMIT %d OFFSET %d";
+	private const COUNT     = "SELECT COUNT(*) FROM %i WHERE (%s = '' OR address LIKE %s)";
+
 	/**
 	 * Build the table.
 	 */
@@ -53,17 +61,17 @@ final class LogTable extends WP_List_Table {
 		$search  = isset( $_GET['s'] ) ? sanitize_text_field( wp_unslash( $_GET['s'] ) ) : ''; // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- A search, not a change.
 		$paged   = isset( $_GET['paged'] ) ? max( 1, absint( $_GET['paged'] ) ) : 1; // phpcs:ignore WordPress.Security.NonceVerification.Recommended
 		$orderby = isset( $_GET['orderby'] ) && 'last_seen' === $_GET['orderby'] ? 'last_seen' : 'hits'; // phpcs:ignore WordPress.Security.NonceVerification.Recommended
-		$order   = isset( $_GET['order'] ) && 'asc' === $_GET['order'] ? 'ASC' : 'DESC'; // phpcs:ignore WordPress.Security.NonceVerification.Recommended
-		$where   = '' === $search ? '' : $wpdb->prepare( 'WHERE address LIKE %s', '%' . $wpdb->esc_like( $search ) . '%' );
+		$asc     = isset( $_GET['order'] ) && 'asc' === $_GET['order']; // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+		$like    = '%' . $wpdb->esc_like( $search ) . '%';
 
 		$this->_column_headers = array( $this->get_columns(), array(), $this->get_sortable_columns(), 'address' );
 		$this->items           = (array) $wpdb->get_results(
-			$wpdb->prepare( "SELECT id, address, referrer_host, hits, first_seen, last_seen FROM {$table} {$where} ORDER BY {$orderby} {$order}, id ASC LIMIT %d OFFSET %d", self::PER_PAGE, ( $paged - 1 ) * self::PER_PAGE ),
+			$wpdb->prepare( $asc ? self::ROWS_ASC : self::ROWS_DESC, $table, $search, $like, $orderby, self::PER_PAGE, ( $paged - 1 ) * self::PER_PAGE ),
 			ARRAY_A
 		);
 		$this->set_pagination_args(
 			array(
-				'total_items' => (int) $wpdb->get_var( "SELECT COUNT(*) FROM {$table} {$where}" ),
+				'total_items' => (int) $wpdb->get_var( $wpdb->prepare( self::COUNT, $table, $search, $like ) ),
 				'per_page'    => self::PER_PAGE,
 			)
 		);

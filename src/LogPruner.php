@@ -42,6 +42,12 @@ final class LogPruner {
 	private const STEP_DELAY = 60;
 
 	/**
+	 * The two DELETE statements, as fixed text: the table (%i), the values and the batch size are placeholders.
+	 */
+	private const PRUNE_SQL = 'DELETE FROM %i WHERE last_seen < %s ORDER BY last_seen ASC, id ASC LIMIT %d';
+	private const CLEAR_SQL = 'DELETE FROM %i ORDER BY id ASC LIMIT %d';
+
+	/**
 	 * Rows the latest step deleted (the count query after it resets $wpdb->rows_affected).
 	 *
 	 * @var int
@@ -63,7 +69,7 @@ final class LogPruner {
 		$days   = max( 1, (int) NotFoundLog::settings()['retention'] );
 		$cutoff = gmdate( 'Y-m-d H:i:s', time() - $days * DAY_IN_SECONDS );
 		self::run_step(
-			'last_seen < %s ORDER BY last_seen ASC, id ASC',
+			true,
 			array( $cutoff ),
 			Lifecycle::PRUNE_HOOK
 		);
@@ -73,7 +79,7 @@ final class LogPruner {
 	 * One step of "Clear log": delete the oldest rows by id.
 	 */
 	public static function clear_step(): void {
-		self::run_step( '1 = 1 ORDER BY id ASC', array(), self::CLEAR_HOOK );
+		self::run_step( false, array(), self::CLEAR_HOOK );
 	}
 
 	/**
@@ -84,7 +90,7 @@ final class LogPruner {
 	public static function prune_batch(): int {
 		$days    = max( 1, (int) NotFoundLog::settings()['retention'] );
 		$cutoff  = gmdate( 'Y-m-d H:i:s', time() - $days * DAY_IN_SECONDS );
-		$deleted = self::delete_batch( 'last_seen < %s ORDER BY last_seen ASC, id ASC', array( $cutoff ) );
+		$deleted = self::delete_batch( true, array( $cutoff ) );
 		self::store_remaining();
 		return $deleted;
 	}
@@ -95,7 +101,7 @@ final class LogPruner {
 	 * @return int Rows deleted.
 	 */
 	public static function clear_batch(): int {
-		$deleted = self::delete_batch( '1 = 1 ORDER BY id ASC', array() );
+		$deleted = self::delete_batch( false, array() );
 		self::store_remaining();
 		return $deleted;
 	}
@@ -130,7 +136,7 @@ final class LogPruner {
 		global $wpdb;
 		list( , $table ) = Lifecycle::table_names();
 		$suppress        = $wpdb->suppress_errors( true );
-		$count           = (int) $wpdb->get_var( "SELECT COUNT(*) FROM {$table}" );
+		$count           = (int) $wpdb->get_var( $wpdb->prepare( 'SELECT COUNT(*) FROM %i', $table ) );
 		$wpdb->suppress_errors( $suppress );
 		return $count;
 	}
@@ -138,15 +144,14 @@ final class LogPruner {
 	/**
 	 * Delete one batch of rows: the only DELETE both the cron steps and WP-CLI run.
 	 *
-	 * @param string   $where  A prepared-style WHERE and ORDER BY (our own text).
-	 * @param string[] $values Values for the placeholders in $where.
+	 * @param bool     $prune  True for the retention prune, false for Clear log (their fixed DELETE statements).
+	 * @param string[] $values Values for the placeholders after the table name.
 	 * @return int Rows deleted.
 	 */
-	private static function delete_batch( string $where, array $values ): int {
+	private static function delete_batch( bool $prune, array $values ): int {
 		global $wpdb;
 		list( , $table ) = Lifecycle::table_names();
-		$sql             = "DELETE FROM {$table} WHERE {$where} LIMIT " . self::BATCH;
-		$wpdb->query( array() === $values ? $sql : $wpdb->prepare( $sql, $values ) );
+		$wpdb->query( $wpdb->prepare( $prune ? self::PRUNE_SQL : self::CLEAR_SQL, ...array_merge( array( $table ), $values, array( self::BATCH ) ) ) );
 		return (int) $wpdb->rows_affected;
 	}
 
@@ -162,11 +167,11 @@ final class LogPruner {
 	/**
 	 * Delete one batch, keep the count right, and schedule the next step or finish.
 	 *
-	 * @param string   $where  A prepared-style WHERE and ORDER BY (our own text, never request data).
-	 * @param string[] $values Values for the placeholders in $where.
+	 * @param bool     $prune  True for the retention prune, false for Clear log (their fixed DELETE statements).
+	 * @param string[] $values Values for the placeholders after the table name.
 	 * @param string   $hook   The hook to schedule again while rows remain.
 	 */
-	private static function run_step( string $where, array $values, string $hook ): void {
+	private static function run_step( bool $prune, array $values, string $hook ): void {
 		if ( array() !== Lifecycle::table_errors() ) {
 			wp_clear_scheduled_hook( Lifecycle::PRUNE_HOOK );
 			wp_clear_scheduled_hook( self::CLEAR_HOOK );
@@ -182,7 +187,7 @@ final class LogPruner {
 		}
 		set_transient( self::LOCK, time(), self::LOCK_TTL );
 
-		self::$last_deleted = self::delete_batch( $where, $values );
+		self::$last_deleted = self::delete_batch( $prune, $values );
 		$more               = self::BATCH <= self::$last_deleted;
 		$total              = self::store_remaining();
 		delete_transient( self::LOCK );

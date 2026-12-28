@@ -206,7 +206,8 @@ final class Lifecycle {
 		// Transient names carry a token or a user ID, so they are found by prefix. With an object cache they expire on their own.
 		$wpdb->query( // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Once, at uninstall.
 			$wpdb->prepare(
-				"DELETE FROM {$wpdb->options} WHERE option_name LIKE %s OR option_name LIKE %s",
+				'DELETE FROM %i WHERE option_name LIKE %s OR option_name LIKE %s',
+				$wpdb->options,
 				$wpdb->esc_like( '_transient_perfredir_' ) . '%',
 				$wpdb->esc_like( '_transient_timeout_perfredir_' ) . '%'
 			)
@@ -222,7 +223,7 @@ final class Lifecycle {
 		global $wpdb;
 
 		foreach ( self::table_names() as $table ) {
-			$wpdb->query( "DROP TABLE IF EXISTS `{$table}`" ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.SchemaChange, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Our own table names, at uninstall or site deletion.
+			$wpdb->query( $wpdb->prepare( 'DROP TABLE IF EXISTS %i', $table ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.SchemaChange, WordPress.DB.DirectDatabaseQuery.NoCaching -- Our own table names, at uninstall or site deletion.
 		}
 	}
 

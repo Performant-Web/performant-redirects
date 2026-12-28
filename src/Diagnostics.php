@@ -166,7 +166,7 @@ final class Diagnostics {
 		);
 		$chains        = 0;
 		if ( ! in_array( $table, $missing, true ) ) {
-			$rows = $wpdb->get_results( "SELECT kind, `match`, COUNT(*) AS n FROM {$table} GROUP BY kind, `match`", ARRAY_A ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Our own table, on the Info and Settings screens only.
+			$rows = $wpdb->get_results( $wpdb->prepare( 'SELECT kind, `match`, COUNT(*) AS n FROM %i GROUP BY kind, `match`', $table ), ARRAY_A ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery -- Our own table, on the Info and Settings screens only.
 			foreach ( (array) $rows as $row ) {
 				$kinds[ (int) $row['kind'] ]       = ( $kinds[ (int) $row['kind'] ] ?? 0 ) + (int) $row['n'];
 				$matches[ (string) $row['match'] ] = ( $matches[ (string) $row['match'] ] ?? 0 ) + (int) $row['n'];

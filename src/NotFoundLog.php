@@ -36,6 +36,21 @@ final class NotFoundLog {
 	 */
 	private const PRUNE_EVENT = 'perfredir_prune';
 
+	/*
+	 * Upsert statements, as fixed text. Arguments: table, key, address, [host], first and last seen, table,
+	 * key, table, row cap, last seen, [host]. A new row needs room under the cap; an old one always counts up.
+	 */
+	private const RECORD_HOST    = 'INSERT INTO %i (address_key, address, referrer_host, hits, first_seen, last_seen)
+		SELECT %s, %s, %s, 1, %s, %s FROM DUAL
+		WHERE EXISTS (SELECT 1 FROM %i WHERE address_key = %s)
+		OR (SELECT COUNT(*) FROM %i) < %d
+		ON DUPLICATE KEY UPDATE hits = hits + 1, last_seen = %s, referrer_host = COALESCE(%s, referrer_host)';
+	private const RECORD_NO_HOST = 'INSERT INTO %i (address_key, address, referrer_host, hits, first_seen, last_seen)
+		SELECT %s, %s, NULL, 1, %s, %s FROM DUAL
+		WHERE EXISTS (SELECT 1 FROM %i WHERE address_key = %s)
+		OR (SELECT COUNT(*) FROM %i) < %d
+		ON DUPLICATE KEY UPDATE hits = hits + 1, last_seen = %s, referrer_host = COALESCE(NULL, referrer_host)';
+
 	/**
 	 * Test-only seam: a lower cap. Null means MAX_ROWS.
 	 *
@@ -147,7 +162,7 @@ final class NotFoundLog {
 	public static function row_is_cut( int $id ): bool {
 		global $wpdb;
 		list( , $table ) = Lifecycle::table_names();
-		$address         = $wpdb->get_var( $wpdb->prepare( "SELECT address FROM {$table} WHERE id = %d", $id ) ); // phpcs:ignore WordPress.DB, WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Our own table.
+		$address         = $wpdb->get_var( $wpdb->prepare( 'SELECT address FROM %i WHERE id = %d', $table, $id ) );
 		return is_string( $address ) && self::is_cut( $address );
 	}
 
@@ -166,25 +181,17 @@ final class NotFoundLog {
 		global $wpdb;
 		list( , $table ) = Lifecycle::table_names();
 
-		$cap  = null === self::$cap_override ? self::MAX_ROWS : self::$cap_override;
-		$key  = sha1( $path );
-		$now  = gmdate( 'Y-m-d H:i:s' );
-		$host = null === $host ? 'NULL' : $wpdb->prepare( '%s', $host );
+		$cap     = null === self::$cap_override ? self::MAX_ROWS : self::$cap_override;
+		$key     = sha1( $path );
+		$now     = gmdate( 'Y-m-d H:i:s' );
+		$address = mb_substr( $path, 0, self::ADDRESS_LENGTH );
 
-		$sql = $wpdb->prepare(
-			"INSERT INTO {$table} (address_key, address, referrer_host, hits, first_seen, last_seen)
-			SELECT %s, %s, {$host}, 1, %s, %s FROM DUAL
-			WHERE EXISTS (SELECT 1 FROM {$table} WHERE address_key = %s)
-			OR (SELECT COUNT(*) FROM {$table}) < %d
-			ON DUPLICATE KEY UPDATE hits = hits + 1, last_seen = %s, referrer_host = COALESCE({$host}, referrer_host)",
-			$key,
-			mb_substr( $path, 0, self::ADDRESS_LENGTH ),
-			$now,
-			$now,
-			$key,
-			$cap,
-			$now
-		);
+		// The host is NULL when the request had no referrer: a separate statement, so NULL is never a string.
+		if ( null === $host ) {
+			$sql = $wpdb->prepare( self::RECORD_NO_HOST, $table, $key, $address, $now, $now, $table, $key, $table, $cap, $now );
+		} else {
+			$sql = $wpdb->prepare( self::RECORD_HOST, $table, $key, $address, $host, $now, $now, $table, $key, $table, $cap, $now, $host );
+		}
 
 		$suppress = $wpdb->suppress_errors( true ); // A missing table writes nothing, silently.
 		$written  = $wpdb->query( $sql );
