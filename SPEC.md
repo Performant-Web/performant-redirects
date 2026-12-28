@@ -373,6 +373,7 @@ v0.1 takes A. A source that belongs to a live page is shown a warning on save: "
 | **v0.2** Must never 1, §10 | integration, `QueryBudgetTest` | the watcher is not registered on the front end; counting adds one write only on a redirect |
 | **v0.2** Upgrade | upgrade test | the migration from the v0.1 schema keeps every rule and adds the columns with their defaults |
 | **v0.2** Multisite | integration on multisite | counts and automatic rules belong to their own site |
+| P5, P6 (a claim on screen is true) | e2e, `tests/e2e/accuracy.spec.ts` | the rule count, Used and Last used, the Never used view, the diagnostics counts, the deleted-addresses message, the import counts and the redirect limit equal their source (the table, the settings or the seeded file) |
 
 Edge cases to test: empty log; empty rule list; a source with a space, a plus sign, an ampersand or a trailing dot; a very long path (over 255 characters is stored cut, and the cut address is never redirected from); a target with its own query string; a rule whose source is later made a page; a request with a referrer that is not a URL; WPML-style `/fr/old`; a rule list of 10,000; concurrency of two bots hitting one new address (upsert is atomic); the user with `edit_posts` but not `manage_options`. **v0.2:** a query string with `+`, `%20`, an empty value (`?a=`) or a repeated name (`?a=1&a=2`); a count under two requests at once; a post whose address changes twice in one request; a page moved under a parent that is later deleted.
 
