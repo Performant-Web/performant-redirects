@@ -137,7 +137,12 @@ final class LogTable extends WP_List_Table {
 	 * @param array<string, mixed> $item A row.
 	 */
 	protected function column_cb( $item ): string {
-		return '<input type="checkbox" name="ids[]" value="' . esc_attr( (string) $item['id'] ) . '" />';
+		// A labelled checkbox: screen readers announce which address a row's box selects.
+		$id = 'cb-select-' . (int) $item['id'];
+		/* translators: %s: the address of the log row. */
+		$label = sprintf( __( 'Select %s', 'performant-redirects' ), (string) $item['address'] );
+		return '<input id="' . $id . '" type="checkbox" name="ids[]" value="' . esc_attr( (string) $item['id'] ) . '" />'
+			. '<label for="' . $id . '" class="screen-reader-text">' . esc_html( $label ) . '</label>';
 	}
 
 	/**

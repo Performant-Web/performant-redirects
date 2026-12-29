@@ -140,7 +140,12 @@ final class RulesTable extends WP_List_Table {
 	 * @param array<string, mixed> $item A rule.
 	 */
 	protected function column_cb( $item ): string {
-		return '<input type="checkbox" name="ids[]" value="' . esc_attr( (string) $item['id'] ) . '" />';
+		// A labelled checkbox: screen readers announce which rule a row's box selects.
+		$id = 'cb-select-' . (int) $item['id'];
+		/* translators: %s: the source address of the rule on this row. */
+		$label = sprintf( __( 'Select %s', 'performant-redirects' ), (string) $item['source'] );
+		return '<input id="' . $id . '" type="checkbox" name="ids[]" value="' . esc_attr( (string) $item['id'] ) . '" />'
+			. '<label for="' . $id . '" class="screen-reader-text">' . esc_html( $label ) . '</label>';
 	}
 
 	/**
