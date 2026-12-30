@@ -130,7 +130,7 @@ Written from the rows above marked later. All free. Each line is **v0.2**; v0.1 
 | **v0.2** Matching on the query string: a rule whose source includes `?name=value` pairs (F11) | yes |
 | **v0.2** Automatic redirect when a published post's or page's address changes, off by default (F12) | yes |
 | **v0.2** Regular expressions | no: Pro candidate (decided 2026-12-30, issue #140); the pattern list would add a second query to every 404 |
-| **v0.2** Redirect an address that WordPress would answer with a page (Design B above) | no: an autoloaded list breaks the +0 bytes gate; listed under "Decisions for Mike" |
+| **v0.2** Redirect an address that WordPress would answer with a page (Design B above) | no: an autoloaded list breaks the +0 bytes gate; decided not now (Mike, 2026-12-30, issue #141) |
 
 Why these three are safe: none sends data off the site, none adds a dependency, none stores a person's data (a count and a date on a rule the owner owns; a rule made from an address the owner changed). A request's query string is read to match but still never stored (Must never 7). Hit counts are the one new write on a redirect, so they are off by default and the write is a single statement (§10).
 
@@ -140,7 +140,7 @@ Why these three are safe: none sends data off the site, none adds a dependency, 
 - *A: check on 404 only.* Zero cost on a normal page. Cost on a 404: one indexed lookup (§10). The limit: an address that still shows a page cannot be redirected away.
 - *B: an autoloaded list of all sources, checked on every request.* Works for live pages, but adds memory to every request and breaks the "+0 bytes" gate as the list grows (STANDARDS §4.3 allows under 2 KB autoloaded).
 
-v0.1 takes A. A source that belongs to a live page is shown a warning on save: "WordPress already has a page here, so this rule will not run. Trash or unpublish the page first, or redirect it in your page editor." Design B, size-capped, is a possible later row if people ask.
+v0.1 takes A. A source that belongs to a live page is shown a warning on save: "WordPress already has a page here, so this rule will not run. Trash or unpublish the page first, or redirect it in your page editor." Design B, size-capped, is a possible later row if people ask (decided not now, issue #141).
 
 **Not doing (v1), and why:**
 - Redirect rules by login state, user agent, language, referrer or server: each adds a check to every request or a way to lock someone out.
