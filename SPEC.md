@@ -6,7 +6,7 @@
 | Slug | `performant-redirects` (free on WordPress.org: yes, checked 2026-12-25; the plugin URL redirects to search) |
 | Status | approved 2026-12-25 |
 | Category | search-growth |
-| Last updated | 2026-12-28 (release gate: §9, §13 and §14 matched to the code on main) |
+| Last updated | 2026-12-30 (parity read of Redirection 5.10.1, §4 and §15 item 1; release gate: §9, §13 and §14 matched to the code on main, 2026-12-28) |
 | Minimum versions | WordPress 6.8, PHP 8.0 (factory `research/PRODUCTION_PROFILE.md`) |
 | Research | factory `research/performant-redirects.md` |
 | Prefix | `perfredir_` (options, hooks, table); REST `performant-redirects/v1`; namespace `Performant\Redirects`; constant `PERFREDIR_VERSION` |
@@ -55,20 +55,35 @@ Public facts, WordPress.org plugin API, checked 2026-12-25. Installs are buckete
 
 **Our angle in one sentence:** the redirect plugin that is cheap to run and safe to leave on: nothing added to a normal page, no loop or lockout, no personal data in the log, and wildcard matching and the 404 log free.
 
-**Parity with the closest competitor's free version.** The closest and largest is Redirection (`redirection`). **Read from the research file of 2026-12-25 only; the plugin page and plugin were not read for this spec** (no network in the drafting session). The developer rechecks the page before building (§15, item 1). Rows beyond what the research states are marked "not checked".
+**Parity with the closest competitor's free version.** The closest and largest is Redirection (`redirection`). **Read on 2026-12-30 from `redirection` 5.10.1**: its wordpress.org page, its readme, and its source for the status codes, WP-CLI commands, import and export formats and hit counts (§15, item 1). The build is free: its readme says there is no premium version. Where the build does something the research did not state, the row below says so; "not checked" is gone from this table.
 
 | Their free version | Ours (v0.1 / later / not doing) | Where |
 | --- | --- | --- |
-| Redirect one address to another | v0.1 | F1 |
-| Status codes (301 and 302 at least; the rest not checked) | v0.1: 301, 302, 307, 410 | F1 |
-| 404 log | v0.1, grouped by address with counts | F4 |
-| Import and export (formats not checked) | v0.1: CSV | F6 |
-| WP-CLI (not checked) | v0.1 | F8 |
-| Wildcard and regular-expression matching (research: held back by WP 301 Redirects, not stated for Redirection) | Wildcard v0.1; regular expressions: Pro candidate, not in the free plugin (§7) | F2 |
-| Hit counts per rule (not checked) | **v0.2** | F10 |
-| Redirect by login state, referrer, user agent, language, server (not checked) | not doing | §7 |
-| Automatic redirect when a post's address changes (not checked) | **v0.2** | F12 |
-| Matching on a query string such as `?m=1` (a review title asks) | **v0.2** | F11 |
+| Redirect one address to another; its readme says any URL, including one a live page answers (the readme's claim, not tested here) | v0.1 | F1 (live pages: §7, not doing) |
+| Status codes: redirects 301, 302, 303, 304, 307, 308; error answers 400, 401, 403, 404, 410, 418, 451, 500–504 | v0.1: 301, 302, 307, 410 | F1 |
+| 404 log, with grouping and bulk redirect from the log | v0.1, grouped by address with counts | F4 (bulk: later, see below) |
+| Import and export: CSV, JSON, Apache `.htaccess`, Nginx rewrite rules, RSS of the log; imports from the plugins its readme lists | v0.1: CSV | F6 |
+| WP-CLI: `wp redirection` with plugin, setting, import, export and database subcommands | v0.1 | F8 |
+| Wildcard and regular-expression matching: full regular expressions in the free build (readme) | Wildcard v0.1; regular expressions: Pro candidate, not in the free plugin (§7) | F2 (free or Pro: open, see the banked-work issue) |
+| Hit counts per rule: a count kept on each redirect; tracking is on by default | **v0.2** | F10 |
+| Redirect by login state, referrer, user agent, language, server | not doing | §7 |
+| Conditions: cookie, HTTP header, IP address, user capability, custom filter, 404 page type | not doing: each adds a check to every request, or a way to lock someone out | §6.1, §7 |
+| Log of every redirect (not only 404s) with visitor IP, browser and geographic information | not doing: the log holds no IP or user agent | §6.7, §7 |
+| Add HTTP headers to one rule or to the whole site | not doing: a whole-site header runs our code on every normal request | §6.1 |
+| Automatic redirect when a post's address changes (a setting in the build) | **v0.2** | F12 |
+| Matching on a query string such as `?m=1`, exact, ignored or passed through to the target | **v0.2** | F11 |
+| Redirect codes 303 and 308 | later: not in §7; §6.11 limits us to GET and HEAD, so 308 gains nothing over 301 | §6.11, §7 |
+| Answers 304 and 400, 401, 403, 418, 451, 500–504 | not doing: §7 lists 410 only; an error answer on a rule can take a page down (§3, P2) | §3, §7 |
+| Export as JSON, to copy redirects between sites | later: not in §7; the CSV export covers a copy | §7 |
+| Export the log (CSV, JSON) | later: the log's fields in §6.7 are safe to export; not in v0.1 | §6.7, §7 |
+| RSS feed of the log | not doing: a feed would publish the log to anyone who has its address | §6.7 |
+| Import from other redirect plugins | later: not in §7; each importer reads another plugin's data and needs its own tests | §7 |
+| Write rules to `.htaccess`; export Nginx rewrite rules | not doing: no server files | §6.10, §7 |
+| Bulk redirect of logged 404s | later: each rule still passes the loop and chain checks | §6.3, §6.4 |
+| Migrate old permalinks by pattern (many rules at once) | later: a v0.2 candidate beside F12 | F12 |
+| Permissions per user for the screen | later: not in §7; the owner keeps the delete path in any case | §6.5 |
+
+A compatibility claim in the readme (Search Regex, which bulk-edits redirects) is not a feature of the build and has no row.
 
 ## 5. Search keywords
 
@@ -394,6 +409,7 @@ Edge cases to test: empty log; empty rule list; a source with a space, a plus si
 ## 15. Open questions
 
 1. **Parity read (developer, before building):** read Redirection's wordpress.org page and the free plugin, and update the §4 parity table where it differs (status codes, import formats, WP-CLI, hit counts).
+   **Answered (#145):** read on 2026-12-30 from `redirection` 5.10.1 (stable tag; the page shows version 5.10.1, tested up to 7.1.5, PHP 7.4 or higher, 2+ million installs). Read: the page's feature text and readme, and in the plugin's source the status-code list, the WP-CLI commands, the import and export formats and the hit count. The zip was downloaded once to a scratch directory outside the repo, read, and deleted; nothing from it is copied or committed. §4's table now carries the build's facts. Free-feature rows that are not in v0.1 are later or not doing; the one free/Pro question (regular expressions) is on the banked-work issue for Mike.
 2. **Detecting another redirect module (developer):** how to detect the redirect modules of the larger SEO plugins without reading their data; the plugin's code or documented constants decide. If one cannot be detected reliably, show nothing for it (F9).
 3. **Measure the numbers (developer):** the 2,000-row log cap, the 10,000-rule cap and the 5 ms lookup target are starting values; confirm them on the large fixture and record the result in the first PR. Change a number only with the measurement.
 4. **Referrer host with an IP address or a very long host (developer):** store as received, cut at 191 characters; confirm that nothing identifying remains.
