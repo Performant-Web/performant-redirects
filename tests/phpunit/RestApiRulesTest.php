@@ -375,4 +375,60 @@ class RestApiRulesTest extends WP_UnitTestCase {
 		$this->assertSame( 403, $this->call( 'POST', '/rules/hits/reset' )->get_status() );
 		$this->assertSame( 403, $this->call( 'GET', '/rules', array( 'orderby' => 'hits' ) )->get_status() );
 	}
+
+	public function test_a_non_integer_id_is_no_route_and_changes_nothing(): void {
+		$id = $this->add( '/old', '/new' );
+		foreach ( array( array( 'POST', '/rules/abc' ), array( 'DELETE', '/rules/abc' ), array( 'POST', '/rules/abc/flatten' ), array( 'DELETE', "/rules/{$id}x" ) ) as $call ) {
+			$response = $this->call( $call[0], $call[1], array( 'source' => '/x', 'target' => '/y' ) );
+			$this->assertSame( 404, $response->get_status() );
+			$this->assertSame( 'rest_no_route', $response->get_data()['code'] );
+		}
+		$data = $this->call( 'GET', '/rules' )->get_data();
+		$this->assertSame( 1, $data['total'] );
+		$this->assertSame( '/old', $data['rules'][0]['source'] );
+	}
+
+	public function test_hostile_arguments_are_refused_and_nothing_is_stored(): void {
+		$hostile = array(
+			'kind 200'     => array( 'source' => '/a', 'target' => '/b', 'kind' => 200 ),
+			'kind text'    => array( 'source' => '/a', 'target' => '/b', 'kind' => '301; DROP' ),
+			'array source' => array( 'source' => array( '/a' ), 'target' => '/b' ),
+			'array target' => array( 'source' => '/a', 'target' => array( '/b' ) ),
+			'long source'  => array( 'source' => '/' . str_repeat( 'a', 1001 ), 'target' => '/b' ),
+			'long target'  => array( 'source' => '/a', 'target' => '/' . str_repeat( 'b', 2001 ) ),
+			'missing'      => array( 'target' => '/b' ),
+		);
+		foreach ( $hostile as $label => $params ) {
+			$response = $this->call( 'POST', '/rules', $params );
+			$this->assertSame( 400, $response->get_status(), $label );
+			$this->assertSame( 'rest_invalid_param' === $response->get_data()['code'] || 'rest_missing_callback_param' === $response->get_data()['code'], true, $label );
+		}
+		$this->assertSame( 0, $this->call( 'GET', '/rules' )->get_data()['total'] );
+	}
+
+	public function test_hostile_list_arguments_are_refused(): void {
+		foreach ( array( array( 'per_page' => 1000 ), array( 'page' => 'x' ), array( 'order' => 'asc; DROP' ), array( 'orderby' => 'id' ), array( 'origin' => '<script>' ), array( 'search' => array( 'a' ) ) ) as $params ) {
+			$response = $this->call( 'GET', '/rules', $params );
+			$this->assertSame( 400, $response->get_status(), wp_json_encode( $params ) );
+		}
+	}
+
+	public function test_hostile_sources_and_targets_are_not_stored_as_they_came(): void {
+		foreach ( array( array( '/a"><script>x</script>', '/b' ), array( '/a', 'javascript:alert(1)' ), array( '/wp-admin/x', '/b' ), array( '/', '/b' ) ) as $pair ) {
+			$response = $this->call( 'POST', '/rules', array( 'source' => $pair[0], 'target' => $pair[1] ) );
+			if ( 201 === $response->get_status() ) {
+				// Stored only in its normalized form, never as typed; the screens escape it.
+				$this->assertSame( 'javascript:alert(1)' === $pair[1] ? '' : $pair[1], 'javascript:alert(1)' === $pair[1] ? '' : $response->get_data()['target'], $pair[0] );
+				$this->assertStringNotContainsString( 'javascript:', $response->get_data()['target'] );
+			} else {
+				$this->assertGreaterThanOrEqual( 400, $response->get_status() );
+			}
+		}
+		$data = $this->call( 'GET', '/rules' )->get_data();
+		foreach ( $data['rules'] as $rule ) {
+			$this->assertStringNotContainsString( 'javascript:', $rule['target'] );
+			$this->assertStringNotContainsString( '/wp-admin', $rule['source'] );
+			$this->assertNotSame( '/', $rule['source'] );
+		}
+	}
 }

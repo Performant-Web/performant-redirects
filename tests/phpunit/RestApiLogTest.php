@@ -151,4 +151,24 @@ class RestApiLogTest extends WP_UnitTestCase {
 			$this->assertSame( 403, $this->call( $call[0], $call[1] )->get_status() );
 		}
 	}
+
+	public function test_a_non_integer_id_is_no_route_and_changes_nothing(): void {
+		$this->seed( 1 );
+		$ignored = NotFoundLog::settings()['ignored_paths'];
+		foreach ( array( array( 'DELETE', '/log/abc' ), array( 'POST', '/log/abc/ignore' ), array( 'DELETE', '/log/1x' ) ) as $call ) {
+			$response = $this->call( $call[0], $call[1] );
+			$this->assertSame( 404, $response->get_status() );
+			$this->assertSame( 'rest_no_route', $response->get_data()['code'] );
+		}
+		$this->assertSame( 1, $this->log_count() );
+		$this->assertSame( $ignored, NotFoundLog::settings()['ignored_paths'] );
+	}
+
+	public function test_hostile_list_arguments_are_refused(): void {
+		$this->seed( 2 );
+		foreach ( array( array( 'per_page' => 100000 ), array( 'page' => 'x' ), array( 'search' => array( 'a' ) ) ) as $params ) {
+			$this->assertSame( 400, $this->call( 'GET', '/log', $params )->get_status(), wp_json_encode( $params ) );
+		}
+		$this->assertSame( 2, $this->log_count() );
+	}
 }

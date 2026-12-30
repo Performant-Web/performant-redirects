@@ -145,4 +145,20 @@ class RestApiImportTest extends WP_UnitTestCase {
 			$this->assertSame( 403, $this->call( $call[0], $call[1], array( 'token' => 'abc' ) )->get_status() );
 		}
 	}
+
+	public function test_a_token_with_other_characters_is_no_route(): void {
+		$this->upload( "source,target,kind,match\n/a,/b,301,exact\n" );
+		foreach ( array( 'a-b', 'a_b', '..%2f', 'a.b' ) as $token ) {
+			$response = $this->call( 'DELETE', "/import/$token" );
+			$this->assertSame( 404, $response->get_status(), $token );
+			$this->assertSame( 'rest_no_route', $response->get_data()['code'], $token );
+		}
+		$this->assertSame( 0, $this->rules_count() );
+	}
+
+	public function test_hostile_import_arguments_store_nothing(): void {
+		$this->assertSame( 400, $this->call( 'POST', '/import', array( 'token' => array( 'x' ) ) )->get_status() );
+		$this->assertSame( 404, $this->call( 'POST', '/import', array( 'token' => '<script>' ) )->get_status() );
+		$this->assertSame( 0, $this->rules_count() );
+	}
 }
