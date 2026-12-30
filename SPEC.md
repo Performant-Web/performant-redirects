@@ -64,7 +64,7 @@ Public facts, WordPress.org plugin API, checked 2026-12-25. Installs are buckete
 | 404 log | v0.1, grouped by address with counts | F4 |
 | Import and export (formats not checked) | v0.1: CSV | F6 |
 | WP-CLI (not checked) | v0.1 | F8 |
-| Wildcard and regular-expression matching (research: held back by WP 301 Redirects, not stated for Redirection) | Wildcard v0.1; regular expressions not in v0.1 (§7) | F2 |
+| Wildcard and regular-expression matching (research: held back by WP 301 Redirects, not stated for Redirection) | Wildcard v0.1; regular expressions: Pro candidate, not in the free plugin (§7) | F2 |
 | Hit counts per rule (not checked) | **v0.2** | F10 |
 | Redirect by login state, referrer, user agent, language, server (not checked) | not doing | §7 |
 | Automatic redirect when a post's address changes (not checked) | **v0.2** | F12 |
@@ -114,7 +114,7 @@ All of it free. The free tier does the basic job completely.
 | WP-CLI | yes |
 | Turn-everything-off constant | yes |
 | Notice on our screen when an SEO plugin also redirects; a pre-filled "add a redirect" address other plugins can link to | yes |
-| Regular expressions | no |
+| Regular expressions | no: Pro candidate (§7) |
 | Redirect an address that WordPress would answer with a page | no |
 | Hit counts per rule | no |
 | Matching on the query string | no |
@@ -129,12 +129,12 @@ Written from the rows above marked later. All free. Each line is **v0.2**; v0.1 
 | **v0.2** Hit counts per rule: a count and a last-hit date on each rule, off by default (F10) | yes |
 | **v0.2** Matching on the query string: a rule whose source includes `?name=value` pairs (F11) | yes |
 | **v0.2** Automatic redirect when a published post's or page's address changes, off by default (F12) | yes |
-| **v0.2** Regular expressions | no: listed under "Decisions for Mike" in the v0.2 PR; the pattern list would add a second query to every 404 |
+| **v0.2** Regular expressions | no: Pro candidate (decided 2026-12-30, issue #140); the pattern list would add a second query to every 404 |
 | **v0.2** Redirect an address that WordPress would answer with a page (Design B above) | no: an autoloaded list breaks the +0 bytes gate; listed under "Decisions for Mike" |
 
 Why these three are safe: none sends data off the site, none adds a dependency, none stores a person's data (a count and a date on a rule the owner owns; a rule made from an address the owner changed). A request's query string is read to match but still never stored (Must never 7). Hit counts are the one new write on a redirect, so they are off by default and the write is a single statement (§10).
 
-**Regular expressions are not in v0.1.** A pattern runs on every 404; a badly written one can take seconds (catastrophic backtracking) and the cost lands on every bot request. Wildcards cover the common case (`/blog/*` to `/news/*`) with one indexed lookup. If added later, patterns need a length limit, a match-time limit and a test on save.
+**Regular expressions are not in the free plugin: a Pro candidate.** A pattern runs on every 404; a badly written one can take seconds (catastrophic backtracking) and the cost lands on every bot request. Wildcards cover the common case (`/blog/*` to `/news/*`) with one indexed lookup. If built in Pro, patterns need a length limit, a match-time limit and a test on save.
 
 **Why a rule runs only on 404s (the reason the speed promise holds).** The choice was between two designs:
 - *A: check on 404 only.* Zero cost on a normal page. Cost on a 404: one indexed lookup (§10). The limit: an address that still shows a page cannot be redirected away.
