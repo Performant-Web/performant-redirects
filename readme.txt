@@ -1,4 +1,5 @@
 === Performant Redirects ===
+Contributors: performantweb
 Tags: redirect, 301, 404, redirects, 404 log
 Requires at least: 6.8
 Tested up to: 7.2
