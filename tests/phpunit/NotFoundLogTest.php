@@ -96,6 +96,19 @@ class NotFoundLogTest extends WP_UnitTestCase {
 		$this->assertNull( $this->rows()[0]['referrer_host'] );
 	}
 
+	public function test_an_ip_address_referrer_host_is_stored_as_received() {
+		$_SERVER['HTTP_REFERER'] = 'http://192.0.2.10/page';
+		$this->visit( 'http://example.test/missing' );
+		$this->assertSame( '192.0.2.10', $this->rows()[0]['referrer_host'] );
+	}
+
+	public function test_a_very_long_referrer_host_is_cut_at_191_characters() {
+		$host                    = str_repeat( 'a', 300 ) . '.example.org';
+		$_SERVER['HTTP_REFERER'] = 'https://' . $host . '/page';
+		$this->visit( 'http://example.test/missing' );
+		$this->assertSame( substr( $host, 0, 191 ), $this->rows()[0]['referrer_host'] );
+	}
+
 	public function test_row_holds_no_personal_data() {
 		global $wpdb;
 		list( , $table ) = Lifecycle::table_names();
