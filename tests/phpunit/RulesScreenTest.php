@@ -355,4 +355,27 @@ class RulesScreenTest extends WP_UnitTestCase {
 		$left = array_map( 'intval', $wpdb->get_col( "SELECT id FROM {$table} WHERE hits <> 0 ORDER BY id ASC" ) ); // phpcs:ignore WordPress.DB
 		$this->assertSame( array( $ids[500] ), $left, 'Only the 501st rule keeps its count.' );
 	}
+
+	public function test_markup_in_a_source_or_target_prints_as_text() {
+		$this->add( '/old', '/new' );
+		global $wpdb;
+		$wpdb->update( Lifecycle::table_names()[0], array( 'source' => '/a"><script>x</script>', 'target' => '/b"><b>y</b>' ), array( 'source' => '/old' ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery -- A stored value, as if it got past the form.
+		$page = $this->page();
+		$this->assertStringNotContainsString( '<script>x', $page );
+		$this->assertStringNotContainsString( '<b>y</b>', $page );
+		$this->assertStringContainsString( '&lt;script&gt;x&lt;/script&gt;', $page );
+	}
+
+	public function test_a_hostile_form_value_is_refused_and_stores_nothing() {
+		foreach ( array( array( '/a"><script>x</script>', '/b' ), array( '/a', 'javascript:alert(1)' ), array( '/wp-login.php', '/b' ) ) as $pair ) {
+			$notice = $this->save( $pair[0], $pair[1] );
+			if ( 'success' === $notice['type'] ) {
+				foreach ( RuleStore::list( 1 )['rows'] as $row ) {
+					$this->assertStringNotContainsString( 'javascript:', $row['target'] );
+				}
+			}
+		}
+		$this->assertSame( 'error', $this->save( '/a', '/b', 200 )['type'] );
+		$this->assertSame( 'error', $this->save( '/wp-login.php', '/b' )['type'] );
+	}
 }

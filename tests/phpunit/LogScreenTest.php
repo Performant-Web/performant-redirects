@@ -250,4 +250,21 @@ class LogScreenTest extends WP_UnitTestCase {
 		$this->assertStringNotContainsString( 'cccccccc', $form );
 		$this->assertStringNotContainsString( 'name="from_log"', $form );
 	}
+
+	public function test_markup_in_an_address_or_referrer_host_prints_as_text() {
+		$this->seed( 1, '/p' );
+		global $wpdb;
+		list( , $table ) = Lifecycle::table_names();
+		$wpdb->update( // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+			$table,
+			array(
+				'address'       => '/<b>x</b>',
+				'referrer_host' => '<b>x</b>.example',
+			),
+			array( 'address' => '/p1' )
+		);
+		$page = $this->page();
+		$this->assertStringNotContainsString( '<b>x</b>', $page );
+		$this->assertStringContainsString( '&lt;b&gt;x&lt;/b&gt;', $page );
+	}
 }

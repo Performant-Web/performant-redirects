@@ -241,4 +241,18 @@ class ToolsAndSettingsTest extends WP_UnitTestCase {
 		global $wpdb;
 		return (string) $wpdb->get_var( "SELECT autoload FROM {$wpdb->options} WHERE option_name = 'perfredir_settings'" );
 	}
+
+	public function test_the_check_report_prints_markup_from_a_csv_line_as_text(): void {
+		$file = wp_tempnam( 'perfredir' );
+		file_put_contents( $file, "source,target,kind,match\n<script>x</script>,<b>y</b>,999,exact\n" ); // phpcs:ignore WordPress.WP.AlternativeFunctions
+		$report = ToolsTab::check_file( $file, false );
+		wp_delete_file( $file );
+		set_transient( 'perfredir_check_' . get_current_user_id(), $report, 300 );
+		ob_start();
+		ToolsTab::render();
+		$html = (string) ob_get_clean();
+		$this->assertStringNotContainsString( '<script>x', $html );
+		$this->assertStringNotContainsString( '<b>y</b>', $html );
+		$this->assertSame( 0, RuleStore::count() );
+	}
 }
