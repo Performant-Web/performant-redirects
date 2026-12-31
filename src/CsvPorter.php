@@ -75,7 +75,7 @@ final class CsvPorter {
 	 * @param string $csv          The file's contents.
 	 * @param bool   $replace      Whether a duplicate source replaces the existing rule.
 	 * @param bool   $enforce_size Whether the 2 MB limit applies (WP-CLI turns it off).
-	 * @return array{valid: array<int, array<string, mixed>>, errors: array<int, array{line: int, reason: string}>}|WP_Error
+	 * @return array{valid: array<int, array<string, mixed>>, errors: array<int, array<string, mixed>>}|WP_Error
 	 */
 	public static function check( string $csv, bool $replace = false, bool $enforce_size = true ) {
 		if ( $enforce_size && strlen( $csv ) > self::MAX_BYTES ) {
@@ -98,6 +98,17 @@ final class CsvPorter {
 			}
 		}
 
+		return self::check_records( $records, $replace );
+	}
+
+	/**
+	 * Judges records from any reader (CSV, JSON, Redirection). Nothing is saved.
+	 *
+	 * @param array<int, array<string, mixed>> $records Records: line, and cells or error; an optional label names the line.
+	 * @param bool                             $replace Whether a duplicate source replaces the existing rule.
+	 * @return array{valid: array<int, array<string, mixed>>, errors: array<int, array<string, mixed>>}
+	 */
+	public static function check_records( array $records, bool $replace = false ): array {
 		$state = self::state();
 		$valid = array();
 		$bad   = array();
@@ -111,7 +122,7 @@ final class CsvPorter {
 			$bad[] = array(
 				'line'   => $record['line'],
 				'reason' => $why,
-			);
+			) + ( isset( $record['label'] ) ? array( 'label' => $record['label'] ) : array() );
 		}
 
 		return array(

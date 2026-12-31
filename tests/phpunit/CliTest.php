@@ -7,7 +7,7 @@
 
 // phpcs:disable WordPress.Arrays.ArrayDeclarationSpacing, Squiz.Commenting.FunctionComment, Generic.Commenting.DocComment, WordPress.NamingConventions.PrefixAllGlobals
 
-// phpcs:disable WordPress.DB.DirectDatabaseQuery, WordPress.Arrays.ArrayDeclarationSpacing
+// phpcs:disable WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.Arrays.ArrayDeclarationSpacing
 
 namespace Performant\Redirects\Tests;
 
@@ -302,5 +302,21 @@ class CliTest extends WP_UnitTestCase {
 		wp_delete_file( $file );
 		$this->assertSame( 0, $code );
 		$this->assertSame( 1, RuleStore::count() );
+	}
+
+	public function test_import_from_redirection_dry_run_reports_and_saves_nothing() {
+		global $wpdb;
+		$table = $wpdb->prefix . 'redirection_items';
+		$wpdb->query( "DROP TABLE IF EXISTS {$table}" );
+		$this->assertSame( 1, $this->run_cli( 'import', array(), array( 'from' => 'redirection', 'dry-run' => true ) ) );
+		$this->assertSame( "Redirection's table was not found.", $this->last_message( 'error' ) );
+		$wpdb->query( "CREATE TABLE {$table} ( id int unsigned NOT NULL AUTO_INCREMENT, url mediumtext NOT NULL, regex tinyint NOT NULL DEFAULT 0, status varchar(20) NOT NULL DEFAULT 'enabled', action_type varchar(20) NOT NULL DEFAULT 'url', action_code int unsigned NOT NULL DEFAULT 301, action_data mediumtext, match_type varchar(20) NOT NULL DEFAULT 'url', PRIMARY KEY (id) )" );
+		try {
+			$wpdb->insert( $table, array( 'url' => '/old', 'action_data' => '/new' ) );
+			$this->assertSame( 0, $this->run_cli( 'import', array(), array( 'from' => 'redirection', 'dry-run' => true ) ) );
+			$this->assertSame( 0, RuleStore::count() );
+		} finally {
+			$wpdb->query( "DROP TABLE IF EXISTS {$table}" );
+		}
 	}
 }
