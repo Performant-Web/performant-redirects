@@ -159,6 +159,9 @@ final class RulesTable extends WP_List_Table {
 		if ( 'auto' === ( $item['origin'] ?? '' ) ) {
 			$out .= '<br /><span class="perfredir-auto">' . esc_html__( 'Added automatically', 'performant-redirects' ) . '</span>';
 		}
+		if ( 'regex' === ( $item['match'] ?? '' ) ) {
+			$out .= '<br /><span class="perfredir-pattern">' . esc_html__( 'Pattern', 'performant-redirects' ) . '</span>';
+		}
 		$edit = add_query_arg( 'edit', $id, $this->base_url ) . '#perfredir-form';
 		$acts = array(
 			'edit'   => '<a href="' . esc_url( $edit ) . '">' . esc_html__( 'Edit', 'performant-redirects' ) . '</a>',
@@ -201,6 +204,10 @@ final class RulesTable extends WP_List_Table {
 	private static function match_label( string $kind ): string {
 		if ( 'query' === $kind ) {
 			return esc_html__( 'Exact, with query', 'performant-redirects' );
+		}
+
+		if ( 'regex' === $kind ) {
+			return esc_html__( 'regular expression', 'performant-redirects' );
 		}
 
 		return 'wildcard' === $kind ? esc_html__( 'wildcard', 'performant-redirects' ) : esc_html__( 'exact', 'performant-redirects' );

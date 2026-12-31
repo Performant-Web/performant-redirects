@@ -302,6 +302,27 @@ class RulesScreenTest extends WP_UnitTestCase {
 		$this->page();
 	}
 
+	public function test_saving_as_a_regular_expression_stores_match_regex() {
+		$notice = RulesScreen::save( array( 'source' => '/old/(.*)', 'target' => '/new/$1', 'kind' => 301, 'match' => 'regex' ) );
+		$this->assertSame( 'success', $notice['type'] );
+		$this->assertSame( 'regex', RuleStore::list( 1 )['rows'][0]['match'] );
+		$html = $this->page();
+		$this->assertStringContainsString( '<span class="perfredir-pattern">Pattern</span>', $html );
+	}
+
+	public function test_a_refused_pattern_shows_the_reason_and_the_typed_values_escaped() {
+		$notice = RulesScreen::save( array( 'source' => '/a/(b)\\1"><i>', 'target' => '/x"><b>', 'kind' => 301, 'match' => 'regex' ) );
+		$this->assertSame( 'error', $notice['type'] );
+		$this->assertSame( 0, RuleStore::count() );
+		set_transient( 'perfredir_notice_' . get_current_user_id(), $notice, 120 );
+		$_GET['typed'] = '1';
+		$html          = $this->page();
+		$this->assertStringContainsString( esc_html( $notice['message'] ), $html );
+		$this->assertStringContainsString( 'value="/x&quot;&gt;&lt;b&gt;"', $html );
+		$this->assertStringNotContainsString( '<i>', $html );
+		$this->assertMatchesRegularExpression( '/value="regex"\s+checked/', $html );
+	}
+
 	private function set_counting( bool $on ): void {
 		update_option( 'perfredir_settings', array( 'count_hits' => $on ), false );
 	}
