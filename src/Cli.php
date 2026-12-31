@@ -139,12 +139,12 @@ final class Cli {
 	}
 
 	/**
-	 * Import redirects from a CSV file (source,target,kind,match).
+	 * Import redirects from a CSV or JSON file (source,target,kind,match).
 	 *
 	 * ## OPTIONS
 	 *
 	 * <file>
-	 * : The CSV file.
+	 * : The CSV or JSON file.
 	 *
 	 * [--dry-run]
 	 * : Report what would happen and save nothing.
@@ -191,18 +191,22 @@ final class Cli {
 	}
 
 	/**
-	 * Export every redirect as CSV.
+	 * Export every redirect as CSV or JSON.
 	 *
 	 * ## OPTIONS
 	 *
 	 * [<file>]
 	 * : Where to write it. Default: standard output.
 	 *
-	 * @param string[] $args Positional arguments.
+	 * [--format=<format>]
+	 * : csv (default) or json.
+	 *
+	 * @param string[]             $args       Positional arguments.
+	 * @param array<string, mixed> $assoc_args Flags.
 	 */
-	public function export( $args ): void {
+	public function export( $args, $assoc_args = array() ): void {
 		self::need_tables();
-		$csv = CsvPorter::export();
+		$csv = isset( $assoc_args['format'] ) && 'json' === $assoc_args['format'] ? CsvPorter::export_json() : CsvPorter::export();
 		if ( ! isset( $args[0] ) ) {
 			WP_CLI::out( $csv );
 			return;

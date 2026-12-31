@@ -53,12 +53,13 @@ final class ToolsTab {
 	public static function handle_export(): void {
 		self::guard();
 		$host = (string) wp_parse_url( home_url(), PHP_URL_HOST );
+		$json = isset( $_REQUEST['format'] ) && 'json' === $_REQUEST['format']; // phpcs:ignore WordPress.Security.NonceVerification.Recommended, WordPress.Security.ValidatedSanitizedInput -- Checked in guard(); compared, not stored.
 		if ( ! headers_sent() ) {
 			nocache_headers();
-			header( 'Content-Type: text/csv; charset=utf-8' );
-			header( 'Content-Disposition: attachment; filename="' . sanitize_file_name( "redirects-{$host}-" . gmdate( 'Y-m-d' ) . '.csv' ) . '"' );
+			header( 'Content-Type: ' . ( $json ? 'application/json' : 'text/csv' ) . '; charset=utf-8' );
+			header( 'Content-Disposition: attachment; filename="' . sanitize_file_name( "redirects-{$host}-" . gmdate( 'Y-m-d' ) . ( $json ? '.json' : '.csv' ) ) . '"' );
 		}
-		echo CsvPorter::export(); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- CSV for download, not HTML.
+		echo $json ? CsvPorter::export_json() : CsvPorter::export(); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- A download, not HTML.
 		if ( is_callable( self::$terminator ) ) {
 			call_user_func( self::$terminator );
 			return;
@@ -87,7 +88,7 @@ final class ToolsTab {
 	 */
 	public static function check_file( string $path, bool $replace ): array {
 		if ( '' === $path || ! is_readable( $path ) ) {
-			return array( 'error' => __( 'Choose a CSV file to check.', 'performant-redirects' ) );
+			return array( 'error' => __( 'Choose a CSV or JSON file to check.', 'performant-redirects' ) );
 		}
 		if ( filesize( $path ) > CsvPorter::MAX_BYTES ) {
 			return array( 'error' => __( 'That file is over 2 MB. Split it into smaller files.', 'performant-redirects' ) );
@@ -143,11 +144,12 @@ final class ToolsTab {
 		echo '<h2>' . esc_html__( 'Export', 'performant-redirects' ) . '</h2>';
 		echo '<form method="post" action="' . esc_url( admin_url( 'admin-post.php' ) ) . '"><input type="hidden" name="action" value="perfredir_export" />';
 		wp_nonce_field( RulesScreen::NONCE, 'perfredir_nonce' );
-		submit_button( __( 'Export redirects (CSV)', 'performant-redirects' ), 'secondary', 'submit', false );
+		echo '<p><label for="perfredir-format">' . esc_html__( 'Format', 'performant-redirects' ) . '</label> <select id="perfredir-format" name="format"><option value="csv">CSV</option><option value="json">JSON</option></select></p>';
+		submit_button( __( 'Export redirects', 'performant-redirects' ), 'secondary', 'submit', false );
 		echo '</form><h2>' . esc_html__( 'Import', 'performant-redirects' ) . '</h2>';
 		echo '<form id="perfredir-import" method="post" enctype="multipart/form-data" action="' . esc_url( admin_url( 'admin-post.php' ) ) . '"><input type="hidden" name="action" value="perfredir_check" />';
 		wp_nonce_field( RulesScreen::NONCE, 'perfredir_nonce' );
-		echo '<p><label for="perfredir-file">' . esc_html__( 'CSV file', 'performant-redirects' ) . '</label> <input id="perfredir-file" type="file" name="file" accept=".csv,text/csv" required /></p>';
+		echo '<p><label for="perfredir-file">' . esc_html__( 'CSV or JSON file', 'performant-redirects' ) . '</label> <input id="perfredir-file" type="file" name="file" accept=".csv,.json,text/csv,application/json" required /></p>';
 		echo '<p><label><input type="checkbox" name="replace" value="1" /> ' . esc_html__( 'Replace rules with the same source', 'performant-redirects' ) . '</label></p>';
 		submit_button( __( 'Check file', 'performant-redirects' ), 'secondary', 'submit', false );
 		echo '</form><div id="perfredir-report" aria-live="polite">';
