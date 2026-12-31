@@ -27,6 +27,7 @@ final class ToolsTab {
 		}
 		add_action( 'admin_post_perfredir_export', array( self::class, 'handle_export' ) );
 		add_action( 'admin_post_perfredir_check', array( self::class, 'handle_check' ) );
+		add_action( 'admin_post_perfredir_check_redirection', array( self::class, 'handle_check_redirection' ) );
 		add_action( 'admin_enqueue_scripts', array( self::class, 'enqueue' ) );
 	}
 
@@ -80,11 +81,44 @@ final class ToolsTab {
 	}
 
 	/**
+	 * Without JS: check Redirection's rules, keep the report for the next load, save nothing.
+	 */
+	public static function handle_check_redirection(): void {
+		self::guard();
+		$result = RedirectionImporter::check( ! empty( $_POST['replace'] ) ); // phpcs:ignore WordPress.Security.NonceVerification.Missing -- Checked in guard().
+		$report = is_wp_error( $result )
+			? array( 'error' => $result->get_error_message() )
+			: array(
+				'valid'       => count( $result['valid'] ),
+				'errors'      => $result['errors'],
+				'redirection' => true,
+			);
+		set_transient( 'perfredir_check_' . get_current_user_id(), $report, 300 );
+		RulesScreen::finish( null, array( 'tab' => 'tools' ) );
+	}
+
+	/**
+	 * The "Import from Redirection" box, only when its table exists.
+	 */
+	private static function render_redirection_box(): void {
+		if ( ! RedirectionImporter::available() ) {
+			return;
+		}
+		echo '<h2>' . esc_html__( 'Import from Redirection', 'performant-redirects' ) . '</h2>';
+		echo '<form id="perfredir-import-redirection" method="post" action="' . esc_url( admin_url( 'admin-post.php' ) ) . '"><input type="hidden" name="action" value="perfredir_check_redirection" />';
+		wp_nonce_field( RulesScreen::NONCE, 'perfredir_nonce' );
+		echo '<p>' . esc_html__( "Reads the Redirection plugin's rules and changes nothing there. Nothing is saved until you import.", 'performant-redirects' ) . '</p>';
+		echo '<p><label><input type="checkbox" name="replace" value="1" /> ' . esc_html__( 'Replace rules with the same source', 'performant-redirects' ) . '</label></p>';
+		submit_button( __( "Check Redirection's rules", 'performant-redirects' ), 'secondary', 'submit', false );
+		echo '</form>';
+	}
+
+	/**
 	 * The report for a file.
 	 *
 	 * @param string $path    The uploaded file.
 	 * @param bool   $replace Whether the same source replaces the rule.
-	 * @return array{error?: string, valid?: int, errors?: array<int, array{line: int, reason: string}>}
+	 * @return array{error?: string, valid?: int, errors?: array<int, array<string, mixed>>}
 	 */
 	public static function check_file( string $path, bool $replace ): array {
 		if ( '' === $path || ! is_readable( $path ) ) {
@@ -124,14 +158,15 @@ final class ToolsTab {
 				'nonce' => wp_create_nonce( 'wp_rest' ),
 				'text'  => array(
 					/* translators: 1: rows done, 2: rows in all. */
-					'progress'     => __( 'Imported %1$s of %2$s', 'performant-redirects' ),
+					'progress'      => __( 'Imported %1$s of %2$s', 'performant-redirects' ),
 					/* translators: 1: imported, 2: skipped. */
-					'done'         => __( 'Done. Imported: %1$s. Skipped: %2$s.', 'performant-redirects' ),
-					'cancelButton' => __( 'Cancel', 'performant-redirects' ),
-					'cancel'       => __( 'Import cancelled.', 'performant-redirects' ),
-					'failed'       => __( 'The import stopped. Check the file again.', 'performant-redirects' ),
-					'line'         => __( 'Line', 'performant-redirects' ),
-					'reason'       => __( 'Reason', 'performant-redirects' ),
+					'done'          => __( 'Done. Imported: %1$s. Skipped: %2$s.', 'performant-redirects' ),
+					'cancelButton'  => __( 'Cancel', 'performant-redirects' ),
+					'cancel'        => __( 'Import cancelled.', 'performant-redirects' ),
+					'failed'        => __( 'The import stopped. Check the file again.', 'performant-redirects' ),
+					'noRedirection' => __( 'No redirects to import from Redirection.', 'performant-redirects' ),
+					'line'          => __( 'Line', 'performant-redirects' ),
+					'reason'        => __( 'Reason', 'performant-redirects' ),
 				),
 			)
 		);
@@ -152,7 +187,9 @@ final class ToolsTab {
 		echo '<p><label for="perfredir-file">' . esc_html__( 'CSV or JSON file', 'performant-redirects' ) . '</label> <input id="perfredir-file" type="file" name="file" accept=".csv,.json,text/csv,application/json" required /></p>';
 		echo '<p><label><input type="checkbox" name="replace" value="1" /> ' . esc_html__( 'Replace rules with the same source', 'performant-redirects' ) . '</label></p>';
 		submit_button( __( 'Check file', 'performant-redirects' ), 'secondary', 'submit', false );
-		echo '</form><div id="perfredir-report" aria-live="polite">';
+		echo '</form>';
+		self::render_redirection_box();
+		echo '<div id="perfredir-report" aria-live="polite">';
 		self::render_report();
 		echo '</div><p class="description">' . wp_kses( __( 'The import button needs JavaScript. Without it, use <code>wp performant-redirects import</code>.', 'performant-redirects' ), array( 'code' => array() ) ) . '</p>';
 	}
@@ -171,14 +208,18 @@ final class ToolsTab {
 			echo '<div class="notice notice-error inline"><p>' . esc_html( $report['error'] ) . '</p></div>';
 			return;
 		}
-		/* translators: %s: number of rows. */
-		echo '<p>' . esc_html( sprintf( _n( '%s row can be imported.', '%s rows can be imported.', (int) $report['valid'], 'performant-redirects' ), number_format_i18n( (int) $report['valid'] ) ) ) . '</p>';
+		if ( ! empty( $report['redirection'] ) && 0 === (int) $report['valid'] ) {
+			echo '<p>' . esc_html__( 'No redirects to import from Redirection.', 'performant-redirects' ) . '</p>';
+		} else {
+			/* translators: %s: number of rows. */
+			echo '<p>' . esc_html( sprintf( _n( '%s row can be imported.', '%s rows can be imported.', (int) $report['valid'], 'performant-redirects' ), number_format_i18n( (int) $report['valid'] ) ) ) . '</p>';
+		}
 		if ( array() === $report['errors'] ) {
 			return;
 		}
 		echo '<table class="widefat striped"><thead><tr><th>' . esc_html__( 'Line', 'performant-redirects' ) . '</th><th>' . esc_html__( 'Reason', 'performant-redirects' ) . '</th></tr></thead><tbody>';
 		foreach ( $report['errors'] as $row ) {
-			echo '<tr><td>' . esc_html( (string) $row['line'] ) . '</td><td>' . esc_html( $row['reason'] ) . '</td></tr>';
+			echo '<tr><td>' . esc_html( (string) ( $row['label'] ?? $row['line'] ) ) . '</td><td>' . esc_html( $row['reason'] ) . '</td></tr>';
 		}
 		echo '</tbody></table>';
 	}

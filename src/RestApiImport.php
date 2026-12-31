@@ -46,6 +46,21 @@ final class RestApiImport {
 		);
 		register_rest_route(
 			RestApi::NAMESPACE,
+			'/import/redirection',
+			array(
+				'methods'             => WP_REST_Server::CREATABLE,
+				'callback'            => array( self::class, 'check_redirection' ),
+				'permission_callback' => $can,
+				'args'                => array(
+					'replace' => array(
+						'type'    => 'boolean',
+						'default' => false,
+					),
+				),
+			)
+		);
+		register_rest_route(
+			RestApi::NAMESPACE,
 			'/import',
 			array(
 				'methods'             => WP_REST_Server::CREATABLE,
@@ -109,6 +124,33 @@ final class RestApiImport {
 			return new WP_Error( 'perfredir_csv_header', $result['errors'][0]['reason'], array( 'status' => 400 ) );
 		}
 
+		return self::stage( $result, $replace );
+	}
+
+	/**
+	 * POST /import/redirection: check Redirection's rules, read only.
+	 *
+	 * @param WP_REST_Request $request The request.
+	 * @return WP_REST_Response|WP_Error
+	 */
+	public static function check_redirection( WP_REST_Request $request ) {
+		$replace = (bool) $request['replace'];
+		$result  = RedirectionImporter::check( $replace );
+		if ( is_wp_error( $result ) ) {
+			return new WP_Error( $result->get_error_code(), $result->get_error_message(), array( 'status' => 404 ) );
+		}
+
+		return self::stage( $result, $replace );
+	}
+
+	/**
+	 * Keeps a report's valid rows for the batches and answers with the token.
+	 *
+	 * @param array<string, mixed> $result  The check's report: valid rows and errors.
+	 * @param bool                 $replace Whether a duplicate replaces.
+	 * @return WP_REST_Response
+	 */
+	private static function stage( array $result, bool $replace ): WP_REST_Response {
 		$token = wp_generate_password( 20, false );
 		set_transient(
 			self::PREFIX . $token,

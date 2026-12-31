@@ -143,8 +143,11 @@ final class Cli {
 	 *
 	 * ## OPTIONS
 	 *
-	 * <file>
-	 * : The CSV or JSON file.
+	 * [<file>]
+	 * : The CSV or JSON file. Not needed with --from.
+	 *
+	 * [--from=<plugin>]
+	 * : Read another plugin's rules instead of a file. Only "redirection" (read only).
 	 *
 	 * [--dry-run]
 	 * : Report what would happen and save nothing.
@@ -157,17 +160,22 @@ final class Cli {
 	 */
 	public function import( $args, $assoc_args ): void {
 		self::need_tables();
-		// A directory is readable, but file_get_contents() on it warns; only a regular file is read.
-		$csv = is_file( $args[0] ) && is_readable( $args[0] ) ? (string) file_get_contents( $args[0] ) : null; // phpcs:ignore WordPress.WP.AlternativeFunctions
-		if ( null === $csv ) {
-			WP_CLI::error( "Cannot read {$args[0]}." );
-			return;
-		}
 		$replace = ! empty( $assoc_args['replace'] );
-		$report  = self::ok( CsvPorter::check( $csv, $replace, false ) );
-		$errors  = $report['errors'];
+		if ( isset( $assoc_args['from'] ) ) {
+			'redirection' === $assoc_args['from'] || WP_CLI::error( 'Only --from=redirection is supported.' );
+			$report = self::ok( RedirectionImporter::check( $replace ) );
+		} else {
+			// A directory is readable, but file_get_contents() on it warns; only a regular file is read.
+			$csv = isset( $args[0] ) && is_file( $args[0] ) && is_readable( $args[0] ) ? (string) file_get_contents( $args[0] ) : null; // phpcs:ignore WordPress.WP.AlternativeFunctions
+			if ( null === $csv ) {
+				WP_CLI::error( 'Cannot read ' . ( $args[0] ?? 'a file' ) . '.' );
+				return;
+			}
+			$report = self::ok( CsvPorter::check( $csv, $replace, false ) );
+		}
+		$errors = $report['errors'];
 		if ( array() !== $errors ) {
-			WP_CLI\Utils\format_items( 'table', $errors, array( 'line', 'reason' ) );
+			WP_CLI\Utils\format_items( 'table', self::labelled( $errors ), array( 'line', 'reason' ) );
 		}
 		if ( ! empty( $assoc_args['dry-run'] ) ) {
 			WP_CLI::log( count( $report['valid'] ) . ' row(s) would import.' );
@@ -188,6 +196,20 @@ final class Cli {
 		$bar->finish();
 		WP_CLI::success( "Imported {$count} redirect(s)." );
 		array() === $errors ? null : WP_CLI::halt( 1 );
+	}
+
+	/**
+	 * Error rows with a label (such as "Redirection id 42") in place of the line number.
+	 *
+	 * @param array<int, array<string, mixed>> $errors The report's errors.
+	 * @return array<int, array<string, mixed>>
+	 */
+	private static function labelled( array $errors ): array {
+		foreach ( $errors as $i => $error ) {
+			$errors[ $i ]['line'] = $error['label'] ?? $error['line'];
+		}
+
+		return $errors;
 	}
 
 	/**

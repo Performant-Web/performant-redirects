@@ -30,22 +30,20 @@
 		);
 	}
 
-	function showReport( data ) {
+	function showReport( data, empty ) {
 		report.textContent = '';
+		const count = sprintf(
+			/* translators: %s: number of rows that can be imported. */
+			_n(
+				'%s row can be imported.',
+				'%s rows can be imported.',
+				data.valid_count,
+				'performant-redirects'
+			),
+			data.valid_count
+		);
 		report.appendChild(
-			el(
-				'p',
-				sprintf(
-					/* translators: %s: number of rows that can be imported. */
-					_n(
-						'%s row can be imported.',
-						'%s rows can be imported.',
-						data.valid_count,
-						'performant-redirects'
-					),
-					data.valid_count
-				)
-			)
+			el( 'p', data.valid_count === 0 && empty ? empty : count )
 		);
 		if ( data.errors.length ) {
 			const table = el( 'table' );
@@ -56,7 +54,7 @@
 			const body = table.createTBody();
 			data.errors.forEach( ( row ) => {
 				const tr = body.insertRow();
-				tr.insertCell().textContent = row.line;
+				tr.insertCell().textContent = row.label || row.line;
 				tr.insertCell().textContent = row.reason;
 			} );
 			report.appendChild( table );
@@ -142,26 +140,35 @@
 		cancel.remove();
 	}
 
-	form.addEventListener( 'submit', async ( event ) => {
+	function listen( node, path, empty ) {
+		node.addEventListener( 'submit', ( event ) =>
+			check( event, node, path, empty )
+		);
+	}
+
+	async function check( event, node, path, empty ) {
 		event.preventDefault();
 		try {
-			const response = await window.fetch(
-				perfredirImport.base + '/check',
-				{
-					method: 'POST',
-					headers,
-					body: new window.FormData( form ),
-				}
-			);
+			const response = await window.fetch( perfredirImport.base + path, {
+				method: 'POST',
+				headers,
+				body: new window.FormData( node ),
+			} );
 			const data = await response.json();
 			if ( ! response.ok ) {
 				fail( data.message || t.failed );
 				return;
 			}
 			cancelled = false;
-			showReport( data );
+			showReport( data, empty );
 		} catch {
 			fail( t.failed );
 		}
-	} );
+	}
+
+	listen( form, '/check' );
+	const other = document.getElementById( 'perfredir-import-redirection' );
+	if ( other ) {
+		listen( other, '/redirection', t.noRedirection );
+	}
 } )();
