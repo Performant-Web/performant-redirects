@@ -326,6 +326,7 @@ v0.1 takes A. A source that belongs to a live page is shown a warning on save: "
 | `src/CsvPorter` | F6 | administrator |
 | `src/RulesScreen`, `src/LogScreen`, `src/RestApi` | F1, F3, F4, F6, F9 | administrator; editor (denied) |
 | `src/Cli` | F8, F3, F6 | WP-CLI |
+| **v0.3** `src/Pattern` | F13 | administrator |
 | `src/Companions` | F9 | administrator |
 | `src/Lifecycle`, `src/Schema`, `src/Privacy`, `src/Diagnostics` | §14, F7 | administrator |
 
@@ -333,6 +334,7 @@ v0.1 takes A. A source that belongs to a live page is shown a warning on save: "
   17. `QueryKey`: reads the query string of the request and of a rule's source, sorts the pairs, and builds a query rule's `lookup_key` and its `query_path_key` (the hash of the path alone) for F11. Used by `RequestHandler` (`request_pairs`), `Matcher` (`stored_pairs`), and `RuleStore` and `Guard` (`encode`); no new rule.
   18. `HitCounter`: the single `UPDATE … SET hits = hits + 1, last_hit = …` after a rule is applied, only if the setting is on; the reset in batches (F10).
   19. `AddressWatcher`: remembers a post's address before a save and, after it, asks `Guard` and `RuleStore` to add the automatic rule (F12). Registered only where §10 says.
+  20. **v0.3** `Pattern`: the F13 syntax check, compile test and match. The save-time check is `Pattern::check( string $pattern ): true|WP_Error`, with error codes `perfredir_pattern_{empty,length,backreference,lookaround,group,nested,repeat,compile}`.
 - **v0.2 data** (**v0.2**). Two columns and one setting, no new table and nothing outside the database:
 
 | Setting / stored data | Where stored | Default | Removed on uninstall? |
