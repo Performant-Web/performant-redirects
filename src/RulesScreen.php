@@ -97,7 +97,24 @@ final class RulesScreen {
 		self::require_admin();
 		check_admin_referer( self::NONCE, 'perfredir_nonce' );
 		// phpcs:ignore WordPress.Security.NonceVerification.Missing -- Checked just above.
-		self::finish( self::save( wp_unslash( $_POST ) ) );
+		$notice = self::save( wp_unslash( $_POST ) );
+		self::finish( $notice, 'error' === $notice['type'] ? array( 'typed' => 1 ) : array() );
+	}
+
+	/**
+	 * Keep what was typed in a refused form for the next load.
+	 *
+	 * @param array<string, mixed> $post The form fields.
+	 */
+	private static function keep_typed( array $post ): void {
+		$typed = array(
+			'id'     => isset( $post['id'] ) ? absint( $post['id'] ) : 0,
+			'source' => isset( $post['source'] ) ? (string) $post['source'] : '',
+			'target' => isset( $post['target'] ) ? (string) $post['target'] : '',
+			'kind'   => isset( $post['kind'] ) ? (int) $post['kind'] : 301,
+			'match'  => isset( $post['match'] ) && 'regex' === $post['match'] ? 'regex' : 'exact',
+		);
+		set_transient( 'perfredir_typed_' . get_current_user_id(), $typed, 120 );
 	}
 
 	/**
@@ -154,12 +171,17 @@ final class RulesScreen {
 			'target' => isset( $post['target'] ) ? (string) $post['target'] : '',
 			'kind'   => isset( $post['kind'] ) ? (int) $post['kind'] : 301,
 		);
+		if ( isset( $post['match'] ) && 'regex' === $post['match'] ) {
+			$input['match'] = 'regex';
+		}
 		$valid = RuleStore::validate( $input );
 		if ( is_wp_error( $valid ) ) {
+			self::keep_typed( $post );
 			return self::error( $valid );
 		}
 		$check = Guard::check( $input, $id ? $id : null );
 		if ( in_array( $check['status'], array( 'protected', 'loop', 'too_long' ), true ) ) {
+			self::keep_typed( $post );
 			return array(
 				'type'    => 'error',
 				'message' => $check['message'],
@@ -167,6 +189,7 @@ final class RulesScreen {
 		}
 		$done = $id ? RuleStore::update( $id, $input ) : RuleStore::add( $input );
 		if ( is_wp_error( $done ) ) {
+			self::keep_typed( $post );
 			return self::error( $done );
 		}
 		if ( isset( $post['from_log'] ) && absint( $post['from_log'] ) ) {
@@ -429,12 +452,19 @@ final class RulesScreen {
 				'target' => $fill['target'],
 			);
 		}
-		$rule = is_array( $rule ) ? $rule : array(
+		$rule  = is_array( $rule ) ? $rule : array(
 			'id'     => 0,
 			'source' => $fill['source'],
 			'target' => $fill['target'],
 			'kind'   => 301,
 		);
+		$key   = 'perfredir_typed_' . get_current_user_id();
+		$typed = isset( $_GET['typed'] ) ? get_transient( $key ) : false; // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Pre-fills a form; reading only after a refusal keeps the page to its query budget.
+		if ( is_array( $typed ) && isset( $typed['source'], $typed['target'], $typed['kind'], $typed['match'] ) ) {
+			delete_transient( $key );
+			$rule = $typed;
+		}
+		$is_regex = 'regex' === ( $rule['match'] ?? '' );
 		echo '<form id="perfredir-form" method="post" action="' . esc_url( admin_url( 'admin-post.php' ) ) . '"><input type="hidden" name="action" value="perfredir_save_rule" />';
 		echo '<input type="hidden" name="id" value="' . esc_attr( (string) $rule['id'] ) . '" />';
 		wp_nonce_field( self::NONCE, 'perfredir_nonce' );
@@ -449,6 +479,11 @@ final class RulesScreen {
 			$label = 410 === $kind ? __( '410 Gone', 'performant-redirects' ) : (string) $kind;
 			echo '<label><input type="radio" name="kind" value="' . esc_attr( (string) $kind ) . '"' . checked( (int) $rule['kind'], $kind, false ) . ' /> ' . esc_html( $label ) . '</label> ';
 		}
+		echo '</td></tr>';
+		echo '<tr><th>' . esc_html__( 'Match', 'performant-redirects' ) . '</th><td>';
+		echo '<label><input type="radio" name="match" value="exact"' . checked( $is_regex, false, false ) . ' /> ' . esc_html__( 'Exact or wildcard', 'performant-redirects' ) . '</label> ';
+		echo '<label><input type="radio" name="match" value="regex"' . checked( $is_regex, true, false ) . ' /> ' . esc_html__( 'Regular expression', 'performant-redirects' ) . '</label>';
+		echo '<p class="description">' . esc_html__( 'Regular expression: matches the whole path. Use $1 to $9 in the target for the parts in brackets. Back-references, lookarounds and nested repeats are not allowed.', 'performant-redirects' ) . '</p>';
 		echo '</td></tr></table>';
 		submit_button( $rule['id'] ? __( 'Save redirect', 'performant-redirects' ) : __( 'Add redirect', 'performant-redirects' ) );
 		echo '<p class="description">' . esc_html__( 'If your site uses a page cache or CDN, a new rule may not apply until that cache is cleared.', 'performant-redirects' ) . '</p></form>';

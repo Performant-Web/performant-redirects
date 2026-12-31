@@ -21,6 +21,17 @@ test.describe( 'Rules tab', () => {
 		await expect( page.locator( 'tbody tr', { hasText: '/old-page' } ) ).toHaveCount( 0 );
 	} );
 
+	test( 'add a regular-expression redirect and see the Pattern tag', async ( { admin, page } ) => {
+		await admin.visitAdminPage( 'tools.php', 'page=performant-redirects' );
+		const source = `/old-${ Date.now() }/(.*)`;
+		await page.getByLabel( 'Source' ).fill( source );
+		await page.getByLabel( 'Target' ).fill( '/new/$1' );
+		await page.getByLabel( 'Regular expression' ).check();
+		await page.getByRole( 'button', { name: 'Add redirect' } ).click();
+		await expect( page.locator( '.notice-success' ) ).toContainText( 'Saved.' );
+		await expect( page.locator( 'tbody tr', { hasText: source } ) ).toContainText( 'Pattern' );
+	} );
+
 	test( 'Reset counts zeroes every Used cell', async ( { admin, page } ) => {
 		await admin.visitAdminPage( 'tools.php', 'page=performant-redirects&tab=settings' );
 		await page.getByLabel( 'Count how often each rule is used' ).check();

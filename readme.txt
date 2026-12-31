@@ -28,6 +28,10 @@ Performant Redirects does not send anything to an outside service. It makes no o
 
 If your site uses a page cache or CDN, a new rule may not apply until that cache is cleared.
 
+= Can I use regular expressions? =
+
+Yes. Choose "Regular expression" under Match when you add a redirect. The pattern matches the whole path, and `$1` to `$9` in the target stand for the parts in brackets. Back-references, lookarounds and nested repeats are not allowed. A pattern can be up to 200 characters, `{m,n}` repeats go up to 100, and you can keep up to 100 pattern rules. Patterns run only on addresses that would otherwise be a 404, so they never slow down or change a page that exists.
+
 = I deleted a 301 but visitors are still sent on. =
 
 Browsers remember a 301 for a long time: visitors who already followed it may still be sent on.
@@ -53,6 +57,7 @@ A refused rule or a missing id exits with status 1.
 
 = 0.3.0 =
 * In development.
+* The Rules screen can add and edit regular-expression redirects (a Match choice), tags them "Pattern" in the list, and shows why a pattern was refused.
 * The rules table gets an index on the match type and the ID, so the list of pattern rules is read through an index. The upgrade keeps every rule.
 
 = 0.2.0 =
