@@ -275,4 +275,12 @@ class CliTest extends WP_UnitTestCase {
 		$this->assertSame( 4, (int) $wpdb->get_var( "SELECT hits FROM {$table} WHERE id = " . (int) $id ) ); // phpcs:ignore WordPress.DB
 		$this->assertSame( '2026-01-01 00:00:00', $wpdb->get_var( "SELECT last_hit FROM {$table} WHERE id = " . (int) $id ) ); // phpcs:ignore WordPress.DB
 	}
+
+	public function test_add_regex_stores_a_pattern_rule_and_refuses_a_bad_one() {
+		$this->assertSame( 0, $this->run_cli( 'add', array( '/old/(.*)', '/new/$1' ), array( 'regex' => true ) ) );
+		$rules = RuleStore::all();
+		$this->assertSame( 'regex', $rules[0]['match'] );
+		$this->assertSame( 1, $this->run_cli( 'add', array( '(a+)+', '/x' ), array( 'regex' => true ) ) );
+		$this->assertNotSame( '', $this->last_message( 'error' ) );
+	}
 }
