@@ -57,7 +57,7 @@ A refused rule or a missing id exits with status 1.
 
 = 0.3.0 =
 * In development.
-* Rules can use the 303 (see other) and 308 (permanent, method kept) redirect codes: as the kind on the Redirects screen, in CSV and JSON files, and with `--kind`. The default stays 301.
+* Rules can use the 303 (see other) and 308 (permanent, method kept) redirect codes: as the kind on the Redirects screen, in the 404 log's bulk redirect, in CSV and JSON files, when importing from Redirection, and with `--kind`. The default stays 301.
 * The 404 log can redirect several ticked addresses to one target in one step; each still passes the loop and protected-address checks.
 * The 404 log can be downloaded as a CSV file (address, referrer host, hits, first and last seen), with the same formula protection as the rules export.
 * Rules can be exported and imported as JSON too (Tools tab, or `export --format=json`); the import tells the two formats apart and checks a JSON file the same way as a CSV.

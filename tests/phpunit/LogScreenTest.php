@@ -277,6 +277,16 @@ class LogScreenTest extends WP_UnitTestCase {
 		$this->assertSame( 1, \Performant\Redirects\RuleStore::count() );
 	}
 
+	public function test_bulk_redirect_accepts_303_and_308() {
+		$this->seed( 2 );
+		$this->assertSame( 'success', $this->bulk( array( '/missing-1' ), '/see-other', 303 )['type'] );
+		$this->assertSame( 'success', $this->bulk( array( '/missing-2' ), '/moved', 308 )['type'] );
+		$see_other = \Performant\Redirects\RuleStore::find( array( \Performant\Redirects\Matcher::key( 'exact', '/missing-1' ) ) );
+		$moved     = \Performant\Redirects\RuleStore::find( array( \Performant\Redirects\Matcher::key( 'exact', '/missing-2' ) ) );
+		$this->assertSame( 303, $see_other[0]['kind'] );
+		$this->assertSame( 308, $moved[0]['kind'] );
+	}
+
 	public function test_bulk_redirect_by_an_editor_gets_403() {
 		wp_set_current_user( self::factory()->user->create( array( 'role' => 'editor' ) ) );
 		$this->expectException( WPDieException::class );

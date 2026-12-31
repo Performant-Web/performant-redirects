@@ -64,16 +64,18 @@ class RedirectionImporterTest extends WP_UnitTestCase {
 			array( 'url' => '/old-err', 'action_type' => 'error', 'action_code' => 404 ),
 			array( 'url' => '^/(a)\\1$', 'regex' => 1, 'action_data' => '/x' ),
 			array( 'url' => '/gone', 'action_code' => 410, 'action_data' => '' ),
+			array( 'url' => '/old-303', 'action_data' => '/see-other', 'action_code' => 303 ),
+			array( 'url' => '/old-304', 'action_data' => '/n', 'action_code' => 304 ),
 		);
 	}
 
 	public function test_rows_map_and_unsupported_rows_are_reported_with_reasons() {
 		$this->create( $this->fixture() );
 		$report = RedirectionImporter::check();
-		$this->assertSame( array( 'exact', 'query', 'regex', 'exact' ), array_column( $report['valid'], 'match' ) );
-		$this->assertSame( array( 301, 302, 301, 410 ), array_column( $report['valid'], 'kind' ) );
+		$this->assertSame( array( 'exact', 'query', 'regex', 'exact', 'exact', 'exact' ), array_column( $report['valid'], 'match' ) );
+		$this->assertSame( array( 301, 302, 301, 308, 410, 303 ), array_column( $report['valid'], 'kind' ) );
 		$reasons = array_column( $report['errors'], 'reason', 'label' );
-		$this->assertStringContainsString( 'code 308', $reasons['Redirection id 4'] );
+		$this->assertStringContainsString( 'code 304', $reasons['Redirection id 10'] );
 		$this->assertStringContainsString( 'disabled', $reasons['Redirection id 5'] );
 		$this->assertStringContainsString( 'action error', $reasons['Redirection id 6'] );
 		$this->assertArrayHasKey( 'Redirection id 7', $reasons, 'A back-reference pattern is refused.' );
