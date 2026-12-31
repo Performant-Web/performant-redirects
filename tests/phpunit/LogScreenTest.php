@@ -375,4 +375,46 @@ class LogScreenTest extends WP_UnitTestCase {
 		$this->assertFalse( LogPruner::is_clearing() );
 		$this->assertSame( 5, LogPruner::remaining() );
 	}
+
+	private function insert_row( string $address, int $hits, string $host = '' ): void {
+		global $wpdb;
+		list( , $table ) = Lifecycle::table_names();
+		$host_sql        = '' === $host ? 'NULL' : $wpdb->prepare( '%s', $host );
+		$wpdb->query( $wpdb->prepare( "INSERT INTO {$table} (address_key, address, referrer_host, hits, first_seen, last_seen) VALUES (%s, %s, {$host_sql}, %d, %s, %s)", sha1( $address ), $address, $hits, '2026-01-01 00:00:00', '2026-01-02 00:00:00' ) );
+	}
+
+	public function test_export_lists_rows_by_hits_with_the_header_and_escapes_a_formula_host() {
+		$this->insert_row( '/few', 1 );
+		$this->insert_row( '/many', 5, '=cmd' );
+		$this->insert_row( '/some', 3, 'example.org' );
+		$lines = explode( "\n", trim( LogScreen::csv() ) );
+		$this->assertCount( 4, $lines );
+		$this->assertSame( '"address","referrer_host","hits","first_seen","last_seen"', $lines[0] );
+		$this->assertSame( '"/many","\'=cmd","5","2026-01-01 00:00:00","2026-01-02 00:00:00"', $lines[1] );
+		$this->assertSame( '"/some","example.org","3","2026-01-01 00:00:00","2026-01-02 00:00:00"', $lines[2] );
+		$this->assertSame( '"/few","","1","2026-01-01 00:00:00","2026-01-02 00:00:00"', $lines[3] );
+	}
+
+	public function test_export_dates_are_in_the_site_time_zone() {
+		update_option( 'timezone_string', 'Europe/Paris' );
+		$this->insert_row( '/paris', 1 );
+		$lines = explode( "\n", trim( LogScreen::csv() ) );
+		$this->assertSame( '"/paris","","1","2026-01-01 01:00:00","2026-01-02 01:00:00"', $lines[1] );
+		delete_option( 'timezone_string' );
+	}
+
+	public function test_the_export_button_shows_only_when_the_log_has_rows() {
+		$this->assertStringNotContainsString( 'perfredir_log_export', $this->page() );
+		$this->insert_row( '/few', 1 );
+		$page = $this->page();
+		$this->assertStringContainsString( 'Download log (CSV)', $page );
+		$this->assertStringContainsString( 'perfredir_log_export', $page );
+	}
+
+	public function test_export_by_an_editor_gets_403() {
+		$this->insert_row( '/few', 1 );
+		wp_set_current_user( self::factory()->user->create( array( 'role' => 'editor' ) ) );
+		$this->expectException( WPDieException::class );
+		LogScreen::handle_export();
+	}
 }
