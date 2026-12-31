@@ -79,7 +79,7 @@ Public facts, WordPress.org plugin API, checked 2026-12-25. Installs are buckete
 | RSS feed of the log | not doing: a feed would publish the log to anyone who has its address | §6.7 |
 | Import from other redirect plugins | later: not in §7; each importer reads another plugin's data and needs its own tests | §7 |
 | Write rules to `.htaccess`; export Nginx rewrite rules | not doing: no server files | §6.10, §7 |
-| Bulk redirect of logged 404s | later: each rule still passes the loop and chain checks | §6.3, §6.4 |
+| Bulk redirect of logged 404s | v0.3: tick rows, "Redirect to…" one target; each rule still passes the loop and chain checks | F4, §6.3, §6.4 |
 | Migrate old permalinks by pattern (many rules at once) | later: a v0.2 candidate beside F12 | F12 |
 | Permissions per user for the screen | later: not in §7; the owner keeps the delete path in any case | §6.5 |
 
@@ -191,7 +191,8 @@ v0.1 takes A. A source that belongs to a live page is shown a warning on save: "
    - [ ] **Chain:** given `/a` → `/b` and `/b` → `/c`, when the second is saved, then both save, the list shows "Chain" on `/a`, and "Point `/a` to `/c`" changes `/a`'s target in one click.
    - [ ] Given a chain exists, when `/a` is requested, then the response is a single redirect to `/b`, not to `/c`.
    - [ ] Given a chain longer than 10 steps during the check, then the check stops and reports "too long to follow" and refuses the save.
-4. **F4 The 404 log:** Redirects → 404 log: a table sorted by hits; search; "Redirect this" (opens F1 pre-filled), "Ignore", "Delete"; bulk delete.
+4. **F4 The 404 log:** Redirects → 404 log: a table sorted by hits; search; "Redirect this" (opens F1 pre-filled), "Ignore", "Delete"; bulk delete; bulk "Redirect to…".
+   - [ ] **Bulk redirect:** given ticked rows and one target and kind (301, 302, 307; 410 with no target), then each row becomes an exact rule through the F1 and F3 checks and leaves the log; a refused row (protected address, loop) stays and is listed with its reason; no row ticked or an empty target (not 410) saves nothing; the rule cap stops the rest.
    - [ ] Given a request to `/missing?x=secret` that answers 404, then one row exists for `/missing` (no query string), count 1, referrer host if there is a referrer, first and last seen now.
    - [ ] Given the same address again, then the same row has count 2 and a new last seen (one upsert, not a new row).
    - [ ] Given a referrer `https://example.org/some/page?id=7`, then only `example.org` is stored.

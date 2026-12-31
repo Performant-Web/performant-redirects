@@ -57,6 +57,7 @@ A refused rule or a missing id exits with status 1.
 
 = 0.3.0 =
 * In development.
+* The 404 log can redirect several ticked addresses to one target in one step; each still passes the loop and protected-address checks.
 * CSV export and import and `wp performant-redirects add --regex` handle regular-expression redirects (`regex` in the match column).
 * The Rules screen can add and edit regular-expression redirects (a Match choice), tags them "Pattern" in the list, and shows why a pattern was refused.
 * The rules table gets an index on the match type and the ID, so the list of pattern rules is read through an index. The upgrade keeps every rule.
