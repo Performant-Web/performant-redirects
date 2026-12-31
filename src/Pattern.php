@@ -26,6 +26,11 @@ final class Pattern {
 	public const MAX_REPEAT = 100;
 
 	/**
+	 * The PCRE backtrack limit while pattern rules run on a request.
+	 */
+	public const BACKTRACK_LIMIT = 10000;
+
+	/**
 	 * Checks a pattern the owner is about to save.
 	 *
 	 * @param string $pattern The pattern as typed.
@@ -221,6 +226,40 @@ final class Pattern {
 		$escaped = preg_replace( '/(?<!\\\\)((?:\\\\\\\\)*)#/', '$1\\#', $pattern );
 
 		return '#^(?:' . $escaped . ')$#iu';
+	}
+
+	/**
+	 * The first pattern rule, in the order given (by id), that matches the whole path.
+	 *
+	 * A PCRE error, the backtrack limit included, counts as no match for that rule. Nothing is logged.
+	 *
+	 * @param array<int, array<string, mixed>> $rows The pattern rules.
+	 * @param string                           $path The path as Normalizer gives it.
+	 * @return array{rule: array<string, mixed>, captures: string[]}|null
+	 */
+	public static function first_match( array $rows, string $path ): ?array {
+		if ( array() === $rows ) {
+			return null;
+		}
+		$old = ini_get( 'pcre.backtrack_limit' );
+		// phpcs:ignore WordPress.PHP.IniSet.Risky -- Bounds the work one pattern may do; restored below.
+		ini_set( 'pcre.backtrack_limit', (string) self::BACKTRACK_LIMIT );
+		try {
+			foreach ( $rows as $rule ) {
+				$captures = array();
+				// phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged -- A failing pattern is no match, never a notice.
+				if ( 1 === @preg_match( self::wrap( (string) $rule['source'] ), $path, $captures ) ) {
+					return array(
+						'rule'     => $rule,
+						'captures' => $captures,
+					);
+				}
+			}
+		} finally {
+			// phpcs:ignore WordPress.PHP.IniSet.Risky -- Restores the value read above.
+			ini_set( 'pcre.backtrack_limit', (string) $old );
+		}
+		return null;
 	}
 
 	/**

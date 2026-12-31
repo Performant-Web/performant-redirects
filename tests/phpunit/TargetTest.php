@@ -72,4 +72,17 @@ class TargetTest extends WP_UnitTestCase {
 		$address = Target::build( '/news/*', 'post?x=1#y', '' );
 		$this->assertSame( 'http://example.test/news/post%3Fx%3D1%23y', $address );
 	}
+
+	public function test_hostile_captures_keep_the_rules_host() {
+		foreach ( array( '//evil.com', '\\\\evil.com', 'http://x', "a\nb", "\n//evil.com" ) as $capture ) {
+			$address = Target::build_pattern( 'https://example.org/new/$1', array( 'whole', $capture ), '' );
+			$this->assertSame( 'example.org', wp_parse_url( $address, PHP_URL_HOST ), $address );
+			$this->assertStringNotContainsString( "\n", $address );
+		}
+	}
+
+	public function test_captures_fill_the_target_and_a_missing_group_is_empty() {
+		$this->assertSame( 'http://example.test/new/2020/x/', Target::build_pattern( '/new/$1/$2/$3', array( 'all', '2020', 'x' ), '' ) );
+		$this->assertSame( 'http://example.test/new/a?q=1', Target::build_pattern( '/new/$1', array( 'all', 'a' ), 'q=1' ) );
+	}
 }

@@ -67,6 +67,7 @@ A refused rule or a missing id exits with status 1.
 * Rules can also be imported from Safe Redirect Manager (Tools tab, or `import --from=safe-redirect-manager`), read only, through the same check. Published rules with a code we offer import; drafts, rules without a code and sources we cannot state exactly are listed as skipped.
 * CSV export and import and `wp performant-redirects add --regex` handle regular-expression redirects (`regex` in the match column).
 * The Rules screen can add and edit regular-expression redirects (a Match choice), tags them "Pattern" in the list, and shows why a pattern was refused.
+* Pattern rules now apply when a visitor asks for a missing page, after exact, query and wildcard rules, lowest ID first. A pattern that takes too long to test counts as no match. `$1` to `$9` in the target are the groups the pattern captured.
 * The rules table gets an index on the match type and the ID, so the list of pattern rules is read through an index. The upgrade keeps every rule.
 
 = 0.2.0 =

@@ -94,4 +94,35 @@ class PatternTest extends WP_UnitTestCase {
 			'bad utf8'        => array( "/\xff", 'compile' ),
 		);
 	}
+
+	private function row( int $id, string $source ): array {
+		return array(
+			'id'     => $id,
+			'source' => $source,
+		);
+	}
+
+	public function test_the_pattern_must_match_the_whole_path() {
+		$rows = array( $this->row( 1, '/blog/(.*)' ) );
+		$this->assertNotNull( Pattern::first_match( $rows, '/blog/a/b' ) );
+		$this->assertNull( Pattern::first_match( $rows, '/blogx' ) );
+		$this->assertNull( Pattern::first_match( $rows, '/x/blog/a' ) );
+	}
+
+	public function test_the_first_row_in_the_order_given_wins() {
+		$rows = array( $this->row( 3, '/a/(.*)' ), $this->row( 7, '/a/b' ) );
+		$hit  = Pattern::first_match( $rows, '/a/b' );
+		$this->assertSame( 3, $hit['rule']['id'] );
+		$this->assertSame( 'b', $hit['captures'][1] );
+	}
+
+	public function test_a_pattern_at_the_backtrack_limit_is_no_match_and_the_limit_is_restored() {
+		$old  = ini_get( 'pcre.backtrack_limit' );
+		$rows = array( $this->row( 1, '/(a|aa)*b' ), $this->row( 2, '/(a|aa){1,100}c' ) );
+		$path = '/' . str_repeat( 'a', 5000 ) . 'c';
+		$hit  = Pattern::first_match( $rows, $path );
+		$this->assertTrue( null === $hit || 2 === $hit['rule']['id'] );
+		$this->assertNull( Pattern::first_match( array( $this->row( 1, '/(a|aa)*b' ) ), $path ) );
+		$this->assertSame( $old, ini_get( 'pcre.backtrack_limit' ) );
+	}
 }

@@ -35,6 +35,32 @@ final class Target {
 	}
 
 	/**
+	 * The final Location for a pattern rule: "$1" to "$9" in the target's path become the captured groups.
+	 *
+	 * Each group is cleaned like a wildcard remainder, so it cannot change the rule's host. A missing group is empty.
+	 *
+	 * @param string   $target   The rule's target.
+	 * @param string[] $captures preg_match captures; index 0 is the whole match.
+	 * @param string   $query    The request's query string, without the "?".
+	 * @return string
+	 */
+	public static function build_pattern( $target, array $captures, $query ) {
+		$parts = self::split_target( (string) $target );
+		$path  = (string) preg_replace_callback(
+			'/\$([1-9])/',
+			static function ( $found ) use ( $captures ) {
+				return self::clean_remainder( (string) ( $captures[ (int) $found[1] ] ?? '' ) );
+			},
+			$parts['path']
+		);
+		$query = '' !== $parts['query'] ? $parts['query'] : (string) $query;
+
+		$address = '' === $parts['origin'] ? home_url( $path ) : $parts['origin'] . $path;
+
+		return '' === $query ? $address : $address . '?' . $query;
+	}
+
+	/**
 	 * Cuts a target into its origin (scheme and host, empty for a relative target), path and query.
 	 *
 	 * @param string $target The rule's target.
