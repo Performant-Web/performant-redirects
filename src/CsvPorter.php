@@ -310,7 +310,7 @@ final class CsvPorter {
 	 * @param string[] $cells The cells.
 	 * @return string
 	 */
-	private static function line( array $cells ): string {
+	public static function line( array $cells ): string {
 		$cells = array_map(
 			static function ( $cell ) {
 				$cell = (string) $cell;

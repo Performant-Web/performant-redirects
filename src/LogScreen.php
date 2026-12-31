@@ -28,6 +28,7 @@ final class LogScreen {
 			return;
 		}
 		add_action( 'admin_post_perfredir_log_clear', array( self::class, 'handle_clear' ) );
+		add_action( 'admin_post_perfredir_log_export', array( self::class, 'handle_export' ) );
 		add_action( 'admin_enqueue_scripts', array( self::class, 'enqueue' ) );
 	}
 
@@ -93,6 +94,49 @@ final class LogScreen {
 			),
 			array( 'tab' => 'log' )
 		);
+	}
+
+	/**
+	 * Download log (CSV): the same fields as the table, nothing else (SPEC §6.7, F4).
+	 */
+	public static function handle_export(): void {
+		self::guard();
+		nocache_headers();
+		header( 'Content-Type: text/csv; charset=utf-8' );
+		header( 'Content-Disposition: attachment; filename="' . self::file_name() . '"' );
+		echo self::csv(); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- CSV text, not HTML; CsvPorter::line escapes formulas.
+		exit;
+	}
+
+	/**
+	 * The export's file name, dated in the site's time zone.
+	 */
+	public static function file_name(): string {
+		return 'performant-redirects-404-log-' . wp_date( 'Y-m-d' ) . '.csv';
+	}
+
+	/**
+	 * The log as CSV: at most MAX_ROWS rows, most hits first, then oldest row first; dates in the site's time zone.
+	 */
+	public static function csv(): string {
+		global $wpdb;
+		list( , $table ) = Lifecycle::table_names();
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery -- Our table; fixed columns, one read.
+		$rows = (array) $wpdb->get_results( $wpdb->prepare( 'SELECT address, referrer_host, hits, first_seen, last_seen FROM %i ORDER BY hits DESC, id ASC LIMIT %d', $table, NotFoundLog::MAX_ROWS ), ARRAY_A );
+		$out  = CsvPorter::line( array( 'address', 'referrer_host', 'hits', 'first_seen', 'last_seen' ) );
+		foreach ( $rows as $row ) {
+			$out .= CsvPorter::line(
+				array(
+					(string) $row['address'],
+					(string) $row['referrer_host'],
+					(string) $row['hits'],
+					(string) get_date_from_gmt( (string) $row['first_seen'] ),
+					(string) get_date_from_gmt( (string) $row['last_seen'] ),
+				)
+			);
+		}
+
+		return $out;
 	}
 
 	/**
@@ -295,6 +339,7 @@ final class LogScreen {
 		$table->display();
 		echo '</form>';
 		self::render_clear_button( $rows );
+		self::render_export_button( $rows );
 		/* translators: %s: the number of days. */
 		$privacy = _n( 'The log keeps the address and the linking site only: no IP address, no cookie, no browser details. Kept for %s day.', 'The log keeps the address and the linking site only: no IP address, no cookie, no browser details. Kept for %s days.', (int) NotFoundLog::settings()['retention'], 'performant-redirects' );
 		echo '<p class="description">' . esc_html( sprintf( $privacy, number_format_i18n( (int) NotFoundLog::settings()['retention'] ) ) ) . '</p>';
@@ -342,6 +387,21 @@ final class LogScreen {
 		echo '<form method="post" action="' . esc_url( admin_url( 'admin-post.php' ) ) . '"><input type="hidden" name="action" value="perfredir_log_clear" />';
 		wp_nonce_field( RulesScreen::NONCE, 'perfredir_nonce' );
 		submit_button( __( 'Clear log', 'performant-redirects' ), 'secondary', 'submit', false, array( 'data-confirm' => __( 'Delete every address in the log?', 'performant-redirects' ) ) );
+		echo '</form>';
+	}
+
+	/**
+	 * Download log (CSV): only when the log has rows, since a file with only a header helps nobody.
+	 *
+	 * @param int $rows Rows in the log.
+	 */
+	private static function render_export_button( int $rows ): void {
+		if ( 0 === $rows ) {
+			return;
+		}
+		echo '<form method="post" action="' . esc_url( admin_url( 'admin-post.php' ) ) . '"><input type="hidden" name="action" value="perfredir_log_export" />';
+		wp_nonce_field( RulesScreen::NONCE, 'perfredir_nonce' );
+		submit_button( __( 'Download log (CSV)', 'performant-redirects' ), 'secondary', 'submit', false );
 		echo '</form>';
 	}
 }
