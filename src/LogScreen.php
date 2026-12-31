@@ -126,9 +126,12 @@ final class LogScreen {
 				'message' => sprintf( __( '%s is no longer logged.', 'performant-redirects' ), $done ),
 			);
 		}
+		if ( self::is_bulk( $post, 'redirect' ) ) {
+			return self::bulk_redirect( $post );
+		}
 		if ( 2 === count( $do ) && 'delete' === $do[0] ) {
 			$ids = array( absint( $do[1] ) );
-		} elseif ( ( isset( $post['action'] ) && 'delete' === $post['action'] ) || ( isset( $post['action2'] ) && 'delete' === $post['action2'] ) ) {
+		} elseif ( self::is_bulk( $post, 'delete' ) ) {
 			$ids = isset( $post['ids'] ) ? array_map( 'absint', (array) $post['ids'] ) : array();
 		} else {
 			return null;
@@ -145,6 +148,115 @@ final class LogScreen {
 			/* translators: %s: the number of addresses deleted. */
 			'message' => sprintf( _n( '%s address deleted from the log.', '%s addresses deleted from the log.', $removed, 'performant-redirects' ), number_format_i18n( $removed ) ),
 		);
+	}
+
+	/**
+	 * Whether the list's bulk menu (top or bottom) chose an action.
+	 *
+	 * @param array<string, mixed> $post   The form fields.
+	 * @param string               $action The action.
+	 */
+	private static function is_bulk( array $post, string $action ): bool {
+		return ( isset( $post['action'] ) && $action === $post['action'] ) || ( isset( $post['action2'] ) && $action === $post['action2'] );
+	}
+
+	/**
+	 * Bulk "Redirect to…": one target for the ticked addresses, each through RuleStore::add and Guard (F1, F3).
+	 *
+	 * @param array<string, mixed> $post The form fields.
+	 * @return array{type: string, message: string}
+	 */
+	private static function bulk_redirect( array $post ): array {
+		$ids    = isset( $post['ids'] ) ? array_slice( array_unique( array_filter( array_map( 'absint', (array) $post['ids'] ) ) ), 0, LogTable::PER_PAGE ) : array();
+		$target = isset( $post['bulk_target'] ) ? trim( sanitize_text_field( (string) $post['bulk_target'] ) ) : '';
+		$kind   = isset( $post['bulk_kind'] ) ? (int) $post['bulk_kind'] : 301;
+		if ( ! $ids ) {
+			return array(
+				'type'    => 'error',
+				'message' => __( 'Choose at least one address.', 'performant-redirects' ),
+			);
+		}
+		if ( 410 === $kind ) {
+			$target = '';
+		}
+		$valid = RuleStore::validate(
+			array(
+				'source' => '/bulk-check',
+				'target' => $target,
+				'kind'   => $kind,
+			)
+		);
+		if ( is_wp_error( $valid ) ) {
+			return self::error( $valid );
+		}
+		sort( $ids );
+		$saved   = 0;
+		$refused = array();
+		foreach ( self::log_addresses( $ids ) as $id => $address ) {
+			$done = self::redirect_one( $address, $target, $kind );
+			if ( true === $done ) {
+				RestApiLog::remove( $id );
+				++$saved;
+				continue;
+			}
+			$refused[] = $address . ': ' . $done->get_error_message();
+			if ( 'perfredir_rule_cap' === $done->get_error_code() ) {
+				break;
+			}
+		}
+		/* translators: %s: the number of redirects saved. */
+		$message = sprintf( _n( '%s redirect saved.', '%s redirects saved.', $saved, 'performant-redirects' ), number_format_i18n( $saved ) );
+		if ( $refused ) {
+			$message .= ' ' . __( 'Not saved:', 'performant-redirects' ) . ' ' . implode( ' | ', $refused );
+		}
+
+		return array(
+			'type'    => $refused ? 'error' : 'success',
+			'message' => $message,
+		);
+	}
+
+	/**
+	 * Save one exact rule after the loop and protected-address checks.
+	 *
+	 * @param string $address The logged address.
+	 * @param string $target  The target.
+	 * @param int    $kind    The status code.
+	 * @return true|WP_Error
+	 */
+	private static function redirect_one( string $address, string $target, int $kind ) {
+		$input = array(
+			'source' => $address,
+			'target' => $target,
+			'kind'   => $kind,
+		);
+		$check = Guard::check( $input );
+		if ( in_array( $check['status'], array( 'protected', 'loop', 'too_long' ), true ) ) {
+			return new WP_Error( 'perfredir_refused', $check['message'] );
+		}
+		$added = RuleStore::add( $input );
+
+		return is_wp_error( $added ) ? $added : true;
+	}
+
+	/**
+	 * The addresses of log rows, by id ascending.
+	 *
+	 * @param int[] $ids Row ids.
+	 * @return array<int, string>
+	 */
+	private static function log_addresses( array $ids ): array {
+		global $wpdb;
+		list( , $table ) = Lifecycle::table_names();
+		$marks           = implode( ',', array_fill( 0, count( $ids ), '%d' ) );
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQL.NotPrepared -- Our table; placeholders only.
+		$rows = (array) $wpdb->get_results( $wpdb->prepare( "SELECT id, address FROM %i WHERE id IN ($marks) ORDER BY id ASC", array_merge( array( $table ), $ids ) ), ARRAY_A );
+		$out  = array();
+		foreach ( $rows as $row ) {
+			$out[ (int) $row['id'] ] = (string) $row['address'];
+		}
+
+		return $out;
 	}
 
 	/**
@@ -179,12 +291,26 @@ final class LogScreen {
 		$table->search_box( __( 'Search addresses', 'performant-redirects' ), 'perfredir-log-search' );
 		echo '</form><form method="post" action="' . esc_url( RulesScreen::url( self::list_args() ) ) . '">';
 		wp_nonce_field( RulesScreen::NONCE, 'perfredir_nonce' );
+		self::render_bulk_fields();
 		$table->display();
 		echo '</form>';
 		self::render_clear_button( $rows );
 		/* translators: %s: the number of days. */
 		$privacy = _n( 'The log keeps the address and the linking site only: no IP address, no cookie, no browser details. Kept for %s day.', 'The log keeps the address and the linking site only: no IP address, no cookie, no browser details. Kept for %s days.', (int) NotFoundLog::settings()['retention'], 'performant-redirects' );
 		echo '<p class="description">' . esc_html( sprintf( $privacy, number_format_i18n( (int) NotFoundLog::settings()['retention'] ) ) ) . '</p>';
+	}
+
+	/**
+	 * The target and kind the bulk "Redirect to…" uses.
+	 */
+	private static function render_bulk_fields(): void {
+		echo '<p><label for="perfredir-bulk-target">' . esc_html__( 'Redirect to… target', 'performant-redirects' ) . '</label> ';
+		echo '<input type="text" id="perfredir-bulk-target" name="bulk_target" class="regular-text" placeholder="/new-page" /> ';
+		echo '<label for="perfredir-bulk-kind" class="screen-reader-text">' . esc_html__( 'Redirect type', 'performant-redirects' ) . '</label><select id="perfredir-bulk-kind" name="bulk_kind">';
+		foreach ( RuleStore::KINDS as $kind ) {
+			echo '<option value="' . esc_attr( (string) $kind ) . '">' . esc_html( (string) $kind ) . '</option>';
+		}
+		echo '</select> <span class="description">' . esc_html__( 'Used by the bulk action "Redirect to…" for the addresses you tick (up to one page).', 'performant-redirects' ) . '</span></p>';
 	}
 
 	/**

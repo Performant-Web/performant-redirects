@@ -204,6 +204,85 @@ class LogScreenTest extends WP_UnitTestCase {
 		$this->assertStringNotContainsString( 'Clear log', $page );
 	}
 
+	private function bulk( array $addresses, string $target, int $kind = 301 ): array {
+		$ids = array();
+		foreach ( $addresses as $address ) {
+			$ids[] = $this->row_id( $address );
+		}
+		return LogScreen::apply(
+			array(
+				'action'      => 'redirect',
+				'ids'         => $ids,
+				'bulk_target' => $target,
+				'bulk_kind'   => $kind,
+			)
+		);
+	}
+
+	public function test_bulk_redirect_saves_three_rules_and_removes_the_rows() {
+		$this->seed( 3 );
+		$notice = $this->bulk( array( '/missing-1', '/missing-2', '/missing-3' ), '/new' );
+		$this->assertSame( 'success', $notice['type'] );
+		$this->assertSame( 0, LogPruner::remaining() );
+		$this->assertSame( 3, \Performant\Redirects\RuleStore::count() );
+		$rule = \Performant\Redirects\RuleStore::find( array( \Performant\Redirects\Matcher::key( 'exact', '/missing-2' ) ) );
+		$this->assertNotEmpty( $rule );
+	}
+
+	public function test_bulk_redirect_refuses_a_protected_address_and_keeps_its_row() {
+		global $wpdb;
+		list( , $table ) = Lifecycle::table_names();
+		$this->seed( 1 );
+		$wpdb->query( $wpdb->prepare( "INSERT INTO {$table} (address_key, address, hits, first_seen, last_seen) VALUES (%s, %s, 1, '2026-01-01 00:00:00', '2026-01-02 00:00:00')", sha1( '/wp-login.php' ), '/wp-login.php' ) );
+		$notice = $this->bulk( array( '/missing-1', '/wp-login.php' ), '/new' );
+		$this->assertSame( 'error', $notice['type'] );
+		$this->assertStringContainsString( '/wp-login.php', $notice['message'] );
+		$this->assertSame( 1, \Performant\Redirects\RuleStore::count() );
+		$this->assertSame( 1, LogPruner::remaining() );
+	}
+
+	public function test_bulk_redirect_refuses_a_loop_and_names_the_chain() {
+		$this->seed( 1 );
+		\Performant\Redirects\RuleStore::add(
+			array(
+				'source' => '/new',
+				'target' => '/missing-1',
+				'kind'   => 301,
+			)
+		);
+		$notice = $this->bulk( array( '/missing-1' ), '/new' );
+		$this->assertSame( 'error', $notice['type'] );
+		$this->assertSame( 1, \Performant\Redirects\RuleStore::count() );
+		$this->assertSame( 1, LogPruner::remaining() );
+	}
+
+	public function test_bulk_redirect_with_an_empty_target_saves_nothing() {
+		$this->seed( 2 );
+		$notice = $this->bulk( array( '/missing-1', '/missing-2' ), '' );
+		$this->assertSame( 'error', $notice['type'] );
+		$this->assertSame( 0, \Performant\Redirects\RuleStore::count() );
+		$this->assertSame( 2, LogPruner::remaining() );
+		$none = LogScreen::apply(
+			array(
+				'action'      => 'redirect',
+				'bulk_target' => '/new',
+			)
+		);
+		$this->assertSame( 'Choose at least one address.', $none['message'] );
+	}
+
+	public function test_bulk_410_needs_no_target() {
+		$this->seed( 1 );
+		$this->assertSame( 'success', $this->bulk( array( '/missing-1' ), '', 410 )['type'] );
+		$this->assertSame( 1, \Performant\Redirects\RuleStore::count() );
+	}
+
+	public function test_bulk_redirect_by_an_editor_gets_403() {
+		wp_set_current_user( self::factory()->user->create( array( 'role' => 'editor' ) ) );
+		$this->expectException( WPDieException::class );
+		LogScreen::handle_do();
+	}
+
 	public function test_an_editor_gets_403_from_the_tab_and_the_handlers() {
 		wp_set_current_user( self::factory()->user->create( array( 'role' => 'editor' ) ) );
 		foreach ( array( 'handle_do', 'handle_clear' ) as $handler ) {

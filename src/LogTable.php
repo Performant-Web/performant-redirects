@@ -113,7 +113,10 @@ final class LogTable extends WP_List_Table {
 	 * @return array<string, string>
 	 */
 	protected function get_bulk_actions(): array {
-		return array( 'delete' => __( 'Delete', 'performant-redirects' ) );
+		return array(
+			'redirect' => __( 'Redirect to…', 'performant-redirects' ),
+			'delete'   => __( 'Delete', 'performant-redirects' ),
+		);
 	}
 
 	/**
