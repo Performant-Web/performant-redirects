@@ -15,6 +15,7 @@ namespace Performant\Redirects\Tests;
 use Performant\Redirects\AddressWatcher;
 use Performant\Redirects\Guard;
 use Performant\Redirects\Lifecycle;
+use Performant\Redirects\Normalizer;
 use Performant\Redirects\RulesScreen;
 use Performant\Redirects\RuleStore;
 use WP_UnitTestCase;
@@ -364,18 +365,36 @@ class RulesScreenTest extends WP_UnitTestCase {
 		$this->assertStringNotContainsString( '<script>x', $page );
 		$this->assertStringNotContainsString( '<b>y</b>', $page );
 		$this->assertStringContainsString( '&lt;script&gt;x&lt;/script&gt;', $page );
+		$this->assertStringContainsString( '&lt;b&gt;y&lt;/b&gt;', $page );
 	}
 
-	public function test_a_hostile_form_value_is_refused_and_stores_nothing() {
-		foreach ( array( array( '/a"><script>x</script>', '/b' ), array( '/a', 'javascript:alert(1)' ), array( '/wp-login.php', '/b' ) ) as $pair ) {
-			$notice = $this->save( $pair[0], $pair[1] );
-			if ( 'success' === $notice['type'] ) {
-				foreach ( RuleStore::list( 1 )['rows'] as $row ) {
-					$this->assertStringNotContainsString( 'javascript:', $row['target'] );
-				}
-			}
-		}
-		$this->assertSame( 'error', $this->save( '/a', '/b', 200 )['type'] );
-		$this->assertSame( 'error', $this->save( '/wp-login.php', '/b' )['type'] );
+	public function test_a_hostile_source_is_stored_only_in_its_normalized_form() {
+		$notice = $this->save( '/a"><script>x</script>', '/b' );
+		$this->assertSame( 'success', $notice['type'] );
+		$this->assertSame( 'Saved.', $notice['message'] );
+		$rows = RuleStore::list( 1 )['rows'];
+		$this->assertCount( 1, $rows );
+		$this->assertSame( Normalizer::path( '/a"><script>x</script>' ), $rows[0]['source'] );
+	}
+
+	public function test_a_javascript_target_is_refused_and_stores_nothing() {
+		$notice = $this->save( '/a', 'javascript:alert(1)' );
+		$this->assertSame( 'error', $notice['type'] );
+		$this->assertSame( 'The target must be a full web address or a path starting with a slash.', $notice['message'] );
+		$this->assertSame( 0, RuleStore::count() );
+	}
+
+	public function test_a_protected_source_is_refused_and_stores_nothing() {
+		$notice = $this->save( '/wp-login.php', '/b' );
+		$this->assertSame( 'error', $notice['type'] );
+		$this->assertSame( 'WordPress needs this address, so it cannot be redirected.', $notice['message'] );
+		$this->assertSame( 0, RuleStore::count() );
+	}
+
+	public function test_a_kind_outside_the_set_is_refused_and_stores_nothing() {
+		$notice = $this->save( '/a', '/b', 200 );
+		$this->assertSame( 'error', $notice['type'] );
+		$this->assertSame( 'Choose 301, 302, 307 or 410.', $notice['message'] );
+		$this->assertSame( 0, RuleStore::count() );
 	}
 }

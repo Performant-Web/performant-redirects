@@ -413,22 +413,33 @@ class RestApiRulesTest extends WP_UnitTestCase {
 		}
 	}
 
-	public function test_hostile_sources_and_targets_are_not_stored_as_they_came(): void {
-		foreach ( array( array( '/a"><script>x</script>', '/b' ), array( '/a', 'javascript:alert(1)' ), array( '/wp-admin/x', '/b' ), array( '/', '/b' ) ) as $pair ) {
-			$response = $this->call( 'POST', '/rules', array( 'source' => $pair[0], 'target' => $pair[1] ) );
-			if ( 201 === $response->get_status() ) {
-				// Stored only in its normalized form, never as typed; the screens escape it.
-				$this->assertSame( 'javascript:alert(1)' === $pair[1] ? '' : $pair[1], 'javascript:alert(1)' === $pair[1] ? '' : $response->get_data()['target'], $pair[0] );
-				$this->assertStringNotContainsString( 'javascript:', $response->get_data()['target'] );
-			} else {
-				$this->assertGreaterThanOrEqual( 400, $response->get_status() );
-			}
-		}
+	public function test_a_hostile_source_is_stored_only_in_its_normalized_form(): void {
+		$response = $this->call( 'POST', '/rules', array( 'source' => '/a"><script>x</script>', 'target' => '/b' ) );
+		$this->assertSame( 201, $response->get_status() );
+		$this->assertSame( \Performant\Redirects\Normalizer::path( '/a"><script>x</script>' ), $response->get_data()['source'] );
 		$data = $this->call( 'GET', '/rules' )->get_data();
-		foreach ( $data['rules'] as $rule ) {
-			$this->assertStringNotContainsString( 'javascript:', $rule['target'] );
-			$this->assertStringNotContainsString( '/wp-admin', $rule['source'] );
-			$this->assertNotSame( '/', $rule['source'] );
-		}
+		$this->assertSame( 1, $data['total'] );
+		$this->assertSame( $response->get_data()['source'], $data['rules'][0]['source'] );
+	}
+
+	public function test_a_javascript_target_is_refused_and_nothing_is_stored(): void {
+		$response = $this->call( 'POST', '/rules', array( 'source' => '/a', 'target' => 'javascript:alert(1)' ) );
+		$this->assertSame( 400, $response->get_status() );
+		$this->assertSame( 'perfredir_bad_target', $response->get_data()['code'] );
+		$this->assertSame( 0, $this->call( 'GET', '/rules' )->get_data()['total'] );
+	}
+
+	public function test_a_wp_admin_source_is_refused_and_nothing_is_stored(): void {
+		$response = $this->call( 'POST', '/rules', array( 'source' => '/wp-admin/x', 'target' => '/b' ) );
+		$this->assertSame( 400, $response->get_status() );
+		$this->assertSame( 'perfredir_protected_source', $response->get_data()['code'] );
+		$this->assertSame( 0, $this->call( 'GET', '/rules' )->get_data()['total'] );
+	}
+
+	public function test_the_front_page_as_a_source_is_refused_and_nothing_is_stored(): void {
+		$response = $this->call( 'POST', '/rules', array( 'source' => '/', 'target' => '/b' ) );
+		$this->assertSame( 400, $response->get_status() );
+		$this->assertSame( 'perfredir_empty_source', $response->get_data()['code'] );
+		$this->assertSame( 0, $this->call( 'GET', '/rules' )->get_data()['total'] );
 	}
 }

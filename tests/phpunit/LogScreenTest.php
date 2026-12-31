@@ -267,4 +267,33 @@ class LogScreenTest extends WP_UnitTestCase {
 		$this->assertStringNotContainsString( '<b>x</b>', $page );
 		$this->assertStringContainsString( '&lt;b&gt;x&lt;/b&gt;', $page );
 	}
+
+	public function test_clear_with_a_bad_nonce_is_refused_and_keeps_the_log() {
+		$this->seed( 5 );
+		$_POST    = array( 'perfredir_nonce' => 'bad' );
+		$_REQUEST = $_POST;
+		try {
+			LogScreen::handle_clear();
+			$this->fail( 'Expected wp_die.' );
+		} catch ( WPDieException $e ) {
+			$this->assertStringContainsString( 'link you followed has expired', $e->getMessage() );
+		}
+		$this->assertFalse( LogPruner::is_clearing() );
+		$this->assertSame( 5, LogPruner::remaining() );
+	}
+
+	public function test_clear_by_an_editor_is_refused_and_keeps_the_log() {
+		$this->seed( 5 );
+		wp_set_current_user( self::factory()->user->create( array( 'role' => 'editor' ) ) );
+		$_POST    = array( 'perfredir_nonce' => wp_create_nonce( RulesScreen::NONCE ) );
+		$_REQUEST = $_POST;
+		try {
+			LogScreen::handle_clear();
+			$this->fail( 'Expected wp_die.' );
+		} catch ( WPDieException $e ) {
+			$this->assertStringContainsString( 'administrator', $e->getMessage() );
+		}
+		$this->assertFalse( LogPruner::is_clearing() );
+		$this->assertSame( 5, LogPruner::remaining() );
+	}
 }
