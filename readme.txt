@@ -51,6 +51,10 @@ A refused rule or a missing id exits with status 1.
 
 == Changelog ==
 
+= 0.3.0 =
+* In development.
+* The rules table gets an index on the match type and the ID, so the list of pattern rules is read through an index. The upgrade keeps every rule.
+
 = 0.2.0 =
 * In development.
 * Query rules (`/page?m=1`) now apply when a visitor asks for a missing page. A query rule is used before a plain rule for the same path, and a rule with more matching values is used first. The visitor's own query string is matched but never stored or copied to the redirect.

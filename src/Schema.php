@@ -18,6 +18,11 @@ final class Schema {
 	private const ADDED_RULE_COLUMNS = array( 'hits', 'last_hit', 'origin', 'query_path_key' );
 
 	/**
+	 * The index the v0.3 migration (schema '4') adds, so the pattern list query is indexed.
+	 */
+	private const MATCH_INDEX = 'match_id';
+
+	/**
 	 * The CREATE TABLE statements for the current site, in the shape dbDelta needs.
 	 *
 	 * @param string $rules The rules table name.
@@ -44,7 +49,8 @@ final class Schema {
   query_path_key char(40) NULL DEFAULT NULL,
   PRIMARY KEY  (id),
   UNIQUE KEY lookup_key (lookup_key),
-  KEY query_path_key (query_path_key)
+  KEY query_path_key (query_path_key),
+  KEY match_id (`match`, id)
 ) {$charset};",
 			"CREATE TABLE {$log} (
   id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
@@ -77,7 +83,7 @@ final class Schema {
 	}
 
 	/**
-	 * Whether the rules table has every column a migration added. Run at install only, never on a visitor request.
+	 * Whether the rules table has every column and index a migration added. Run at install only, never on a visitor request.
 	 *
 	 * @param string $rules The rules table name.
 	 */
@@ -85,6 +91,7 @@ final class Schema {
 		global $wpdb;
 
 		$columns = $wpdb->get_col( $wpdb->prepare( 'SHOW COLUMNS FROM %i', $rules ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Our own table name, at install only.
-		return array() === array_diff( self::ADDED_RULE_COLUMNS, (array) $columns );
+		$indexes = $wpdb->get_col( $wpdb->prepare( 'SHOW INDEX FROM %i', $rules ), 2 ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Our own table name, at install only. Column 2 is Key_name.
+		return array() === array_diff( self::ADDED_RULE_COLUMNS, (array) $columns ) && in_array( self::MATCH_INDEX, (array) $indexes, true );
 	}
 }

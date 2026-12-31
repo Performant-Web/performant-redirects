@@ -15,9 +15,10 @@ use WP_Site;
 final class Lifecycle {
 
 	/**
-	 * The schema version of this code. Raise it when Schema changes; '2' added hits, last_hit and origin to rules.
+	 * The schema version of this code. Raise it when Schema changes; '2' added hits, last_hit and origin to rules,
+	 * '3' added query_path_key, '4' added the match_id index for pattern rules.
 	 */
-	public const DB_VERSION = '3';
+	public const DB_VERSION = '4';
 
 	/**
 	 * Option holding the installed schema version (autoload no).
