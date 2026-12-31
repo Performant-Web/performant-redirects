@@ -60,7 +60,7 @@ Public facts, WordPress.org plugin API, checked 2026-12-25. Installs are buckete
 | Their free version | Ours (v0.1 / later / not doing) | Where |
 | --- | --- | --- |
 | Redirect one address to another; its readme says any URL, including one a live page answers (the readme's claim, not tested here) | v0.1 | F1 (live pages: §7, not doing) |
-| Status codes: redirects 301, 302, 303, 304, 307, 308; error answers 400, 401, 403, 404, 410, 418, 451, 500–504 | v0.1: 301, 302, 307, 410 | F1 |
+| Status codes: redirects 301, 302, 303, 304, 307, 308; error answers 400, 401, 403, 404, 410, 418, 451, 500–504 | v0.1: 301, 302, 307, 410; v0.3 adds 303, 308 | F1 |
 | 404 log, with grouping and bulk redirect from the log | v0.1, grouped by address with counts | F4 (bulk: later, see below) |
 | Import and export: CSV, JSON, Apache `.htaccess`, Nginx rewrite rules, RSS of the log; imports from the plugins its readme lists | v0.1: CSV | F6 |
 | WP-CLI: `wp redirection` with plugin, setting, import, export and database subcommands | v0.1 | F8 |
@@ -72,7 +72,7 @@ Public facts, WordPress.org plugin API, checked 2026-12-25. Installs are buckete
 | Add HTTP headers to one rule or to the whole site | not doing: a whole-site header runs our code on every normal request | §6.1 |
 | Automatic redirect when a post's address changes (a setting in the build) | **v0.2** | F12 |
 | Matching on a query string such as `?m=1`, exact, ignored or passed through to the target | **v0.2** | F11 |
-| Redirect codes 303 and 308 | later: not in §7; §6.11 limits us to GET and HEAD, so 308 gains nothing over 301 | §6.11, §7 |
+| Redirect codes 303 and 308 | v0.3: 303 and 308 are kinds too, default still 301; §6.11 limits us to GET and HEAD, so 308 gains nothing over 301 | §6.11, §7 |
 | Answers 304 and 400, 401, 403, 418, 451, 500–504 | not doing: §7 lists 410 only; an error answer on a rule can take a page down (§3, P2) | §3, §7 |
 | Export as JSON, to copy redirects between sites | v0.3: `{"plugin","version":1,"rules":[{source,target,kind,match}]}`, through the CSV check and batches (F6) | §7 |
 | Export the log (CSV, JSON) | v0.3: CSV, the log's fields in §6.7 (the `GET /log` route already gives JSON) | F4, §6.7 |
@@ -165,7 +165,7 @@ v0.1 takes A. A source that belongs to a live page is shown a warning on save: "
 
 ## 8. User flows and acceptance criteria
 
-1. **F1 Add a redirect:** Redirects screen → Add: source address, target, kind (301 default, 302, 307, 410) → Save.
+1. **F1 Add a redirect:** Redirects screen → Add: source address, target, kind (301 default, 302, 307, 303, 308 from v0.3, 410) → Save.
    - [ ] Given source `/old-page` and target `/new-page`, kind 301, when saved and `/old-page` is requested while WordPress would answer 404, then the response is `301` with `Location: <home>/new-page`.
    - [ ] Given kind 410, when the source is requested, then the status is 410, the target field is not required, and the theme's not-found template is shown.
    - [ ] Given a source that is a full URL on this site, when saved, then only the path is kept.
@@ -208,7 +208,7 @@ v0.1 takes A. A source that belongs to a live page is shown a warning on save: "
    - [ ] Given "Clear log", then all rows go in batches and the screen shows progress; the page request never runs a delete over more than 500 rows.
    - [ ] Given a 404 from a bot at high rate, then each request does one upsert at most.
 6. **F6 Import and export:** Tools tab.
-   - [ ] **Export:** given 3 rules, then a CSV with the header `source,target,kind,match` (kind: 301, 302, 307, 410; match: exact or wildcard) downloads, and a cell starting with `=`, `+`, `-` or `@` is prefixed with `'` so a spreadsheet does not run it.
+   - [ ] **Export:** given 3 rules, then a CSV with the header `source,target,kind,match` (kind: 301, 302, 303, 307, 308, 410; match: exact or wildcard) downloads, and a cell starting with `=`, `+`, `-` or `@` is prefixed with `'` so a spreadsheet does not run it.
    - [ ] **Import check:** given a CSV with 5 good rows, 1 loop, 1 protected source and 1 duplicate source, when uploaded, then a report lists each bad row with its line number and reason and nothing is saved until "Import 5 valid rows" is pressed.
    - [ ] Given a duplicate source, then the existing rule is kept and the row is skipped, unless "replace existing" is ticked.
    - [ ] Given 5,000 rows, then import runs in batches of 500 with progress (CORE C5) and can be cancelled; the cap in F1 applies.
@@ -306,7 +306,7 @@ v0.1 takes A. A source that belongs to a live page is shown a warning on save: "
 
 | Setting / stored data | Where stored | Default | Removed on uninstall? |
 | --- | --- | --- | --- |
-| Rules: id, `lookup_key` (char 40, unique), `source` (varchar 1000), `match` (exact, wildcard or query), `target` (varchar 2000), `kind` (301, 302, 307, 410), `created`, `hits` (int, starts at 0), `last_hit` (datetime, null until used), `origin` (`manual` or `auto`, the latter for a rule AddressWatcher made), `query_path_key` (char 40, set on query rules only: the path without its query) | table `{prefix}perfredir_rules`, unique index on `lookup_key`, index on `query_path_key`, index ``match_id`` on (`match`, id) (v0.3, schema '4') | empty | yes, unless "keep data" |
+| Rules: id, `lookup_key` (char 40, unique), `source` (varchar 1000), `match` (exact, wildcard or query), `target` (varchar 2000), `kind` (301, 302, 307, 303, 308, 410), `created`, `hits` (int, starts at 0), `last_hit` (datetime, null until used), `origin` (`manual` or `auto`, the latter for a rule AddressWatcher made), `query_path_key` (char 40, set on query rules only: the path without its query) | table `{prefix}perfredir_rules`, unique index on `lookup_key`, index on `query_path_key`, index ``match_id`` on (`match`, id) (v0.3, schema '4') | empty | yes, unless "keep data" |
 | 404 log: id, `address_key` (char 40, unique), `address` (varchar 255, path only), `referrer_host` (varchar 191, the latest), `hits` (int), `first_seen`, `last_seen` | table `{prefix}perfredir_log`, unique index on `address_key`, index on `last_seen` and on `hits` | empty | yes, unless "keep data" |
 | Settings: retention days (7, 30, 90), ignore list (extensions and paths), keep data on uninstall, redirect on address change (`redirect_on_change`), count hits (`count_hits`) | one option `perfredir_settings`, autoload `no` | 30 days; images, scripts, styles, fonts, `favicon.ico`, `robots.txt`, `apple-touch-icon*`; keep data, redirect on address change and count hits all off | yes, unless "keep data" |
 | Skipped address changes: at most 20 changes AddressWatcher could not redirect, shown on the Rules screen until dismissed | option `perfredir_skipped_changes`, autoload `no` | empty | yes, unless "keep data" |
@@ -395,7 +395,7 @@ v0.1 takes A. A source that belongs to a live page is shown a warning on save: "
 | Pain # / flow # | Test (type, file) | Passes when |
 | --- | --- | --- |
 | Must never 1, §10 | integration, `tests/integration/QueryBudgetTest` | a normal page and a front page add 0 queries; a matched 404 adds 1; an unmatched 404 adds at most 3 |
-| P1, F1 | integration, `RequestHandlerTest` | status and `Location` right for 301, 302, 307; 410 with no target; POST untouched |
+| P1, F1 | integration, `RequestHandlerTest` | status and `Location` right for 301, 302, 303, 307, 308; 410 with no target; POST untouched |
 | P5, P6, F2 | unit, `NormalizerTest`, `MatcherTest` | case, trailing slash, percent-encoding, Unicode, subdirectory, longest prefix, exact beats wildcard |
 | P8, F2 | unit, `TargetTest` | the host stays the rule's for remainders `//evil.com`, `\\evil.com`, `%2F%2Fevil.com`, `http://x`, newline |
 | P2, Must never 2 | unit, `GuardTest` | every protected path refused on save, import and CLI, and ignored at run time |

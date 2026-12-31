@@ -12,7 +12,7 @@ Send one address to another, and see the 404s visitors hit. Adds no database que
 
 == Description ==
 
-Performant Redirects sends an old address to a new one with a 301, 302 or 307 redirect, or answers it with 410 Gone. It also records the addresses visitors ask for that do not exist, so you can see which old links matter.
+Performant Redirects sends an old address to a new one with a 301, 302, 303, 307 or 308 redirect, or answers it with 410 Gone. It also records the addresses visitors ask for that do not exist, so you can see which old links matter.
 
 Add rules on the Tools → Redirects screen, from the command line, or by importing a CSV file. A rule runs only when WordPress would answer a request with "not found", so a page that loads normally runs no plugin query.
 
@@ -42,7 +42,7 @@ Link to `/wp-admin/tools.php?page=performant-redirects&add_source=/old&add_targe
 == WP-CLI ==
 
 * `wp performant-redirects list [--format=<table|csv|json|count>] [--search=<text>]`
-* `wp performant-redirects add <source> [<target>] [--kind=<301|302|307|410>]`
+* `wp performant-redirects add <source> [<target>] [--kind=<301|302|303|307|308|410>]`
 * `wp performant-redirects delete <id>... | --all [--yes]`
 * `wp performant-redirects import <file> [--dry-run] [--replace]`
 * `wp performant-redirects export [<file>]`
@@ -57,6 +57,7 @@ A refused rule or a missing id exits with status 1.
 
 = 0.3.0 =
 * In development.
+* Rules can use the 303 (see other) and 308 (permanent, method kept) redirect codes: as the kind on the Redirects screen, in CSV and JSON files, and with `--kind`. The default stays 301.
 * The 404 log can redirect several ticked addresses to one target in one step; each still passes the loop and protected-address checks.
 * The 404 log can be downloaded as a CSV file (address, referrer host, hits, first and last seen), with the same formula protection as the rules export.
 * Rules can be exported and imported as JSON too (Tools tab, or `export --format=json`); the import tells the two formats apart and checks a JSON file the same way as a CSV.

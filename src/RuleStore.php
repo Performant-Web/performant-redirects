@@ -23,9 +23,9 @@ final class RuleStore {
 	public const MAX_RULES = 10000;
 
 	/**
-	 * The redirect kinds v0.1 accepts.
+	 * The redirect kinds we accept: 303 and 308 came in v0.3 (SPEC §4), listed after 307 as the UI shows them.
 	 */
-	public const KINDS = array( 301, 302, 307, 410 );
+	public const KINDS = array( 301, 302, 307, 303, 308, 410 );
 
 	/**
 	 * Who made a rule: the owner, or AddressWatcher.
@@ -502,7 +502,7 @@ final class RuleStore {
 	 */
 	private static function check_target( $target, $kind, $wildcard ) {
 		if ( ! in_array( $kind, self::KINDS, true ) ) {
-			return new WP_Error( 'perfredir_bad_kind', __( 'Choose 301, 302, 307 or 410.', 'performant-redirects' ) );
+			return new WP_Error( 'perfredir_bad_kind', __( 'Choose 301, 302, 303, 307, 308 or 410.', 'performant-redirects' ) );
 		}
 		if ( 410 === $kind ) {
 			return '';
