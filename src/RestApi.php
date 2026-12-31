@@ -277,6 +277,11 @@ final class RestApi {
 				'default'   => '',
 				'maxLength' => 2000,
 			),
+			'match'  => array(
+				'type'    => 'string',
+				'enum'    => array( 'auto', 'regex' ),
+				'default' => 'auto',
+			),
 			'kind'   => array(
 				'type'    => 'integer',
 				'enum'    => RuleStore::KINDS,
@@ -296,6 +301,7 @@ final class RestApi {
 			'source' => (string) $request['source'],
 			'target' => (string) $request['target'],
 			'kind'   => (int) $request['kind'],
+			'match'  => 'regex' === $request['match'] ? 'regex' : 'auto',
 		);
 	}
 

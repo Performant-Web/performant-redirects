@@ -335,6 +335,7 @@ v0.1 takes A. A source that belongs to a live page is shown a warning on save: "
   18. `HitCounter`: the single `UPDATE … SET hits = hits + 1, last_hit = …` after a rule is applied, only if the setting is on; the reset in batches (F10).
   19. `AddressWatcher`: remembers a post's address before a save and, after it, asks `Guard` and `RuleStore` to add the automatic rule (F12). Registered only where §10 says.
   20. **v0.3** `Pattern`: the F13 syntax check, compile test and match. The save-time check is `Pattern::check( string $pattern ): true|WP_Error`, with error codes `perfredir_pattern_{empty,length,backreference,lookaround,group,nested,repeat,compile}`.
+  21. **v0.3** `PatternList`: the pattern rules query and their count: `count()` and `rows()` (``SELECT … WHERE `match` = 'regex' ORDER BY id LIMIT 100``), and the 100-pattern cap on save.
 - **v0.2 data** (**v0.2**). Two columns and one setting, no new table and nothing outside the database:
 
 | Setting / stored data | Where stored | Default | Removed on uninstall? |

@@ -30,8 +30,11 @@ final class Guard {
 	 */
 	public static function check( array $rule, ?int $ignore_id = null, ?RuleIndex $existing = null ): array {
 		$typed = isset( $rule['source'] ) ? trim( (string) $rule['source'] ) : '';
-		$path  = Normalizer::path( $typed );
-		$wild  = '/*' === substr( $path, -2 );
+		if ( isset( $rule['match'] ) && 'regex' === $rule['match'] ) {
+			return self::check_pattern( $typed, $rule );
+		}
+		$path = Normalizer::path( $typed );
+		$wild = '/*' === substr( $path, -2 );
 		if ( self::source_is_protected( $path, $wild ) ) {
 			return self::result( 'protected', array( $path ), __( 'WordPress needs this address, so it cannot be redirected.', 'performant-redirects' ) );
 		}
@@ -54,6 +57,28 @@ final class Guard {
 		}
 
 		return self::result( $run['status'], $run['chain'], self::message( $run['status'], $run['chain'] ) );
+	}
+
+	/**
+	 * A pattern rule is refused only when its own target matches its own pattern (F13). Chains through
+	 * patterns are not followed: one rule runs per request. Protected paths are checked at run time.
+	 *
+	 * @param string               $pattern The pattern as typed.
+	 * @param array<string, mixed> $rule    The rule as typed.
+	 * @return array{status: string, chain: string[], message: string}
+	 */
+	private static function check_pattern( string $pattern, array $rule ): array {
+		$target = self::target_path(
+			array(
+				'target' => isset( $rule['target'] ) ? trim( (string) $rule['target'] ) : '',
+				'kind'   => isset( $rule['kind'] ) ? (int) $rule['kind'] : 301,
+			)
+		);
+		if ( null !== $target && 1 === @preg_match( Pattern::wrap( $pattern ), $target ) ) { // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged -- A pattern that does not compile is refused by Pattern::check.
+			return self::result( 'loop', array( $pattern, $target, $pattern ), self::message( 'loop', array( $pattern, $target, $pattern ) ) );
+		}
+
+		return self::result( 'ok', array(), '' );
 	}
 
 	/**
@@ -104,6 +129,9 @@ final class Guard {
 		$index  = new RuleIndex( $rules );
 		$chains = array();
 		foreach ( $rules as $rule ) {
+			if ( 'regex' === $rule['match'] ) {
+				continue; // Chains through patterns are not drawn (F13).
+			}
 			$run = self::follow( $index, $rule );
 			if ( 'chain' === $run['status'] ) {
 				$chains[ $rule['id'] ] = $run['chain'];

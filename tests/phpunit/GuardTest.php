@@ -221,4 +221,26 @@ class GuardTest extends WP_UnitTestCase {
 		$this->store( '/b', '/a?x=1' );
 		$this->assertNotSame( 'loop', $this->check( '/a', '/b' )['status'] );
 	}
+
+	public function test_a_pattern_whose_target_matches_itself_is_a_loop(): void {
+		$loop = Guard::check(
+			array(
+				'source' => '/blog/(.*)',
+				'target' => '/blog/$1',
+				'kind'   => 301,
+				'match'  => 'regex',
+			)
+		);
+		$this->assertSame( 'loop', $loop['status'] );
+		$this->assertSame( 'This would loop: /blog/(.*) → /blog/$1 → /blog/(.*)', $loop['message'] );
+		$fine = Guard::check(
+			array(
+				'source' => '/old/(.*)',
+				'target' => '/new/$1',
+				'kind'   => 301,
+				'match'  => 'regex',
+			)
+		);
+		$this->assertSame( 'ok', $fine['status'] );
+	}
 }
