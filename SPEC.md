@@ -6,7 +6,7 @@
 | Slug | `performant-redirects` (free on WordPress.org: yes, checked 2026-12-25; the plugin URL redirects to search) |
 | Status | approved 2026-12-25 |
 | Category | search-growth |
-| Last updated | 2026-12-30 (parity read of Redirection 5.10.1, §4 and §15 item 1; release gate: §9, §13 and §14 matched to the code on main, 2026-12-28) |
+| Last updated | 2026-12-31 (regular expressions to v0.3, F13, #148; earlier: parity read of Redirection 5.10.1, §4 and §15 item 1; release gate: §9, §13 and §14 matched to the code on main, 2026-12-28) |
 | Minimum versions | WordPress 6.8, PHP 8.0 (factory `research/PRODUCTION_PROFILE.md`) |
 | Research | factory `research/performant-redirects.md` |
 | Prefix | `perfredir_` (options, hooks, table); REST `performant-redirects/v1`; namespace `Performant\Redirects`; constant `PERFREDIR_VERSION` |
@@ -64,7 +64,7 @@ Public facts, WordPress.org plugin API, checked 2026-12-25. Installs are buckete
 | 404 log, with grouping and bulk redirect from the log | v0.1, grouped by address with counts | F4 (bulk: later, see below) |
 | Import and export: CSV, JSON, Apache `.htaccess`, Nginx rewrite rules, RSS of the log; imports from the plugins its readme lists | v0.1: CSV | F6 |
 | WP-CLI: `wp redirection` with plugin, setting, import, export and database subcommands | v0.1 | F8 |
-| Wildcard and regular-expression matching: full regular expressions in the free build (readme) | Wildcard v0.1; regular expressions: Pro candidate, not in the free plugin (§7) | F2 (free or Pro: open, see the banked-work issue) |
+| Wildcard and regular-expression matching: full regular expressions in the free build (readme) | Wildcard v0.1; regular expressions **v0.3**, limited syntax (F13) | F2, F13 |
 | Hit counts per rule: a count kept on each redirect; tracking is on by default | **v0.2** | F10 |
 | Redirect by login state, referrer, user agent, language, server | not doing | §7 |
 | Conditions: cookie, HTTP header, IP address, user capability, custom filter, 404 page type | not doing: each adds a check to every request, or a way to lock someone out | §6.1, §7 |
@@ -129,7 +129,7 @@ All of it free. The free tier does the basic job completely.
 | WP-CLI | yes |
 | Turn-everything-off constant | yes |
 | Notice on our screen when an SEO plugin also redirects; a pre-filled "add a redirect" address other plugins can link to | yes |
-| Regular expressions | no: Pro candidate (§7) |
+| Regular expressions | no: v0.3, F13 |
 | Redirect an address that WordPress would answer with a page | no |
 | Hit counts per rule | no |
 | Matching on the query string | no |
@@ -144,12 +144,12 @@ Written from the rows above marked later. All free. Each line is **v0.2**; v0.1 
 | **v0.2** Hit counts per rule: a count and a last-hit date on each rule, off by default (F10) | yes |
 | **v0.2** Matching on the query string: a rule whose source includes `?name=value` pairs (F11) | yes |
 | **v0.2** Automatic redirect when a published post's or page's address changes, off by default (F12) | yes |
-| **v0.2** Regular expressions | no: Pro candidate (decided 2026-12-30, issue #140); the pattern list would add a second query to every 404 |
+| **v0.2** Regular expressions | no: v0.3, F13 (Mike, 2026-12-31, issue #148) |
 | **v0.2** Redirect an address that WordPress would answer with a page (Design B above) | no: an autoloaded list breaks the +0 bytes gate; decided not now (Mike, 2026-12-30, issue #141) |
 
 Why these three are safe: none sends data off the site, none adds a dependency, none stores a person's data (a count and a date on a rule the owner owns; a rule made from an address the owner changed). A request's query string is read to match but still never stored (Must never 7). Hit counts are the one new write on a redirect, so they are off by default and the write is a single statement (§10).
 
-**Regular expressions are not in the free plugin: a Pro candidate.** A pattern runs on every 404; a badly written one can take seconds (catastrophic backtracking) and the cost lands on every bot request. Wildcards cover the common case (`/blog/*` to `/news/*`) with one indexed lookup. If built in Pro, patterns need a length limit, a match-time limit and a test on save.
+**Regular expressions are in the free plugin as v0.3 (F13), with a limited syntax.** Mike decided on 2026-12-31 (issue #148): "If performance impact is only on 404 pages I'm OK with that. If it's possible could we limit "bad" regex that would be inefficient? … maybe some way to limit what operators are allowed? IF it takes us more work and increases maintenance requirements, I'm fine to keep it in pro. But since regex is built into most languages, I don't think we should build a "feature" around it and then charge more for it." This replaces the 2026-12-30 decision (#140) to keep them in Pro. The cost lands only on 404s (Must never 1 is unchanged), and the limits are a save-time check plus one PCRE setting, so maintenance stays small; the Pro fallback Mike allowed is not taken. A pattern runs only after the exact, query-string and wildcard lookups missed. The limits (F13): a refused list of operators, a length limit, a count limit, a match-time limit (`pcre.backtrack_limit`) and a compile test on save. One rule per request, so chains through patterns never loop.
 
 **Why a rule runs only on 404s (the reason the speed promise holds).** The choice was between two designs:
 - *A: check on 404 only.* Zero cost on a normal page. Cost on a 404: one indexed lookup (§10). The limit: an address that still shows a page cannot be redirected away.
@@ -256,6 +256,25 @@ v0.1 takes A. A source that belongs to a live page is shown a warning on save: "
    - [ ] Given the 10,000-rule cap is reached, then no rule is made and the screen says so with a link to the export.
    - [ ] Given a front-end request, then the watcher is not registered (§10); given a save through the editor (a REST request), the classic editor (admin), quick edit or WP-CLI `wp post update`, then it runs.
    - [ ] Given a user without `manage_options` saves a post (an editor), then the rule is still made (the editor changed the address; the setting is the owner's), and the Rules screen stays closed to the editor.
+13. **F13 Regular expressions (v0.3):** the add and edit form gains a "Match" choice: "Exact or wildcard" (decided from the source, as now) or "Regular expression". A pattern rule is stored with `match = 'regex'`, its `source` holding the pattern as typed, and shows a "Pattern" tag in the list.
+   - [ ] Given a request WordPress answers normally, then no pattern is read or run (Must never 1).
+   - [ ] Given a request answered 404, GET or HEAD, then the order is: exact, query string, wildcard, then patterns by `id` ascending; the first rule that matches is the one rule for the request (Must never 4). A `POST` is never redirected (Must never 11). Protected addresses (Must never 2) are checked at run time as for every rule.
+   - [ ] Given a pattern, then it is wrapped as `#^(?:pattern)$#iu` and matched against the normalized path (§9 Matching), so it always matches the whole path; `/blog/(.*)` matches `/blog/a/b` but `/blog` alone only if the pattern allows it.
+   - [ ] Given a pattern using literal characters, `.`, classes `[...]`, `^`, `$`, groups `( )` and `(?: )`, `|`, and `?`, `*`, `+` or `{m,n}` with n at most 100, then it is accepted.
+   - [ ] Given a backreference (`\1` to `\9`, `\k`, `\g`), then save, import and WP-CLI refuse it, naming the reason.
+   - [ ] Given lookahead or lookbehind (`(?=`, `(?!`, `(?<=`, `(?<!`), then it is refused with the reason.
+   - [ ] Given any other `(?` form except `(?:`, including possessive and atomic forms and inline flags, then it is refused with the reason.
+   - [ ] Given a quantified group that holds a quantifier (`(a+)+`, `(.*)*`, `(\w+\s?)*`), then it is refused as the catastrophic-backtracking shape.
+   - [ ] Given `{m,n}` with n over 100, then it is refused.
+   - [ ] Given a pattern of more than 200 characters, then it is refused with the reason.
+   - [ ] Given 100 pattern rules, when a 101st is added, then it is refused with the reason.
+   - [ ] Given a pattern, when it is saved, then it is compiled once (`preg_match` against an empty string); a pattern that does not compile is refused with PHP's error text.
+   - [ ] Given the pattern list runs, then `pcre.backtrack_limit` is 10,000 during it and restored afterwards; a pattern that stops on that limit, or on any PCRE error, counts as no match for that request.
+   - [ ] Given a target with `$1` to `$9`, then each is replaced by the captured group, cleaned as a wildcard's remainder is (Must never 6: leading slashes, `\`, control characters and any scheme removed); the target's scheme and host come from the rule.
+   - [ ] Given a pattern rule whose target, with `$n` left as typed, matches its own pattern, then it is refused as a loop (Must never 3). Chains through patterns are not drawn on the screen; one rule per request means they never loop.
+   - [ ] Given CSV export and import, then the match type is the new last column `match` (value `regex`); an old file without the column imports as today.
+   - [ ] Given WP-CLI `add --regex`, then the rule is saved as a pattern under the same checks.
+   - [ ] Given the pattern list is read, then it is one query, ``WHERE `match` = 'regex' ORDER BY id LIMIT 100``, made only when the first lookup missed.
 
 ## 9. Design
 
@@ -320,6 +339,7 @@ v0.1 takes A. A source that belongs to a live page is shown a warning on save: "
 | --- | --- | --- | --- |
 | Rules: `hits` (int, default 0), `last_hit` (datetime, null), `origin` (`manual` or `auto`, default `manual`) | added to table `{prefix}perfredir_rules` by a versioned migration (`dbDelta`; existing rows keep their values and get the defaults) | 0, null, `manual` | yes, with the table |
 | Rules: `match` gains the value `query` (exact path plus query pairs; the `lookup_key` hashes the path and the sorted pairs); new column `query_path_key` (char 40, NULL for non-query rules, plain index) holds the hash of the path alone, added in a second versioned step (DB_VERSION 3) | the existing `match` column; `query_path_key` | none | yes, with the table |
+| **v0.3** Rules: `match` gains the value `regex` (the pattern is in `source`); an upgrade (the next schema number) adds ``KEY match_id (`match`, id)`` | the existing `match` column (`varchar(8)`, so `regex` fits) | none | yes, with the table |
 | Settings: count hits, redirect when an address changes (`redirect_on_change`) | the existing option `perfredir_settings` (two more keys) | both off | yes, unless "keep data" |
 | Address changes that made no rule: `{reason, old, new, time}`, newest first, at most 20 (`reason` is `front_page`, `protected`, `loop`, `cap`, `invalid` or `error`) | option `perfredir_skipped_changes`, autoload no | none | yes, with the other options; cleared on dismiss |
 
@@ -348,6 +368,8 @@ v0.1 takes A. A source that belongs to a live page is shown a warning on save: "
 | **v0.2** A request answered 404 with a query string, no rule matches | still ≤ 3 added queries; the one lookup has at most 12 keys plus one indexed `query_path_key` match | query-count test |
 | **v0.2** A request that a rule redirects, counting on | 2 added queries: the lookup and one `UPDATE` (none when counting is off, none for `HEAD`) | query-count test |
 | **v0.2** Saving a post with the watcher on | ≤ 3 added queries, on admin or REST only (a lookup, a guard check, one insert) | query-count test on a post save |
+| **v0.3** A request answered 404, no rule matches, patterns exist | still ≤ 3 added queries: the lookup, the pattern list (`LIMIT 100`), the log upsert; a 404 that a pattern redirects adds 2 | query-count test |
+| **v0.3** A pattern list of 100 at the backtrack limit | recorded; judged nightly (row 109): the target is under 50 ms | nightly large-fixture run |
 | **v0.2** Hit reset | batches of ≤ 500 rows, ≤ 20 seconds each | job test |
 | Our admin screens | ≤ 12 queries per screen on the large fixture; the log and rule lists paginate at 50 | QUALITY.md §5 |
 | Background work | prune and clear in batches of ≤ 500 rows, ≤ 20 seconds each (STANDARDS §4.4); import batches of 500 | job test |
@@ -388,6 +410,10 @@ v0.1 takes A. A source that belongs to a live page is shown a warning on save: "
 | **v0.2** Must never 1, §10 | integration, `QueryBudgetTest` | the watcher is not registered on the front end; counting adds one write only on a redirect |
 | **v0.2** Upgrade | upgrade test | the migration from the v0.1 schema keeps every rule and adds the columns with their defaults |
 | **v0.2** Multisite | integration on multisite | counts and automatic rules belong to their own site |
+| **v0.3** F13, P5 | unit, `PatternTest` | the whole-path anchor, order, `$n` cleaning, a PCRE error is no match, the backtrack limit restored; each refused form (backreference, lookaround, other `(?`, nested quantifier, n over 100, 200 characters, the 101st rule, a pattern that does not compile) with its reason |
+| **v0.3** F13, F3 | unit, `GuardTest` | a pattern rule whose target matches its own pattern is refused; import, export and `--regex` round trip |
+| **v0.3** Must never 1, §10 | integration, `QueryBudgetTest` | a normal page adds 0 queries and reads no pattern; an unmatched 404 with patterns adds at most 3; a pattern-redirected 404 adds 2; the 100-pattern budget test |
+| **v0.3** Upgrade | upgrade test | the migration adds `match_id` and keeps every rule |
 | P5, P6 (a claim on screen is true) | e2e, `tests/e2e/accuracy.spec.ts` | the rule count, Used and Last used, the Never used view, the diagnostics counts, the deleted-addresses message, the import counts and the redirect limit equal their source (the table, the settings or the seeded file) |
 
 Edge cases to test: empty log; empty rule list; a source with a space, a plus sign, an ampersand or a trailing dot; a very long path (over 255 characters is stored cut, and the cut address is never redirected from); a target with its own query string; a rule whose source is later made a page; a request with a referrer that is not a URL; WPML-style `/fr/old`; a rule list of 10,000; concurrency of two bots hitting one new address (upsert is atomic); the user with `edit_posts` but not `manage_options`. **v0.2:** a query string with `+`, `%20`, an empty value (`?a=`) or a repeated name (`?a=1&a=2`); a count under two requests at once; a post whose address changes twice in one request; a page moved under a parent that is later deleted.
@@ -402,14 +428,14 @@ Edge cases to test: empty log; empty rule list; a source with a space, a plus si
 ## 14. Install, upgrade, deactivate, uninstall
 
 - **Install:** creates both tables with `dbDelta` and verifies them; a failure shows on our screen, never as a fatal. No notice outside our screens (design-guidance 6).
-- **Upgrade:** versioned, idempotent migrations tested from each released version (STANDARDS §5.2).
+- **Upgrade:** versioned, idempotent migrations tested from each released version (STANDARDS §5.2). **v0.3** adds the key ``match_id (`match`, id)`` to the rules table.
 - **Deactivate:** stops the prune event; redirects nothing; keeps all data.
 - **Uninstall:** removes both tables, the options, the transients and the scheduled events, on every site of a network (100 sites at a time). A site where "keep data" is ticked keeps its tables, options and transients; only its events go. Nothing is written outside the database, so nothing else remains.
 
 ## 15. Open questions
 
 1. **Parity read (developer, before building):** read Redirection's wordpress.org page and the free plugin, and update the §4 parity table where it differs (status codes, import formats, WP-CLI, hit counts).
-   **Answered (#145):** read on 2026-12-30 from `redirection` 5.10.1 (stable tag; the page shows version 5.10.1, tested up to 7.1.5, PHP 7.4 or higher, 2+ million installs). Read: the page's feature text and readme, and in the plugin's source the status-code list, the WP-CLI commands, the import and export formats and the hit count. The zip was downloaded once to a scratch directory outside the repo, read, and deleted; nothing from it is copied or committed. §4's table now carries the build's facts. Free-feature rows that are not in v0.1 are later or not doing; the one free/Pro question (regular expressions) is on the banked-work issue for Mike.
+   **Answered (#145):** read on 2026-12-30 from `redirection` 5.10.1 (stable tag; the page shows version 5.10.1, tested up to 7.1.5, PHP 7.4 or higher, 2+ million installs). Read: the page's feature text and readme, and in the plugin's source the status-code list, the WP-CLI commands, the import and export formats and the hit count. The zip was downloaded once to a scratch directory outside the repo, read, and deleted; nothing from it is copied or committed. §4's table now carries the build's facts. Free-feature rows that are not in v0.1 are later or not doing; the one free/Pro question (regular expressions) was answered by Mike on 2026-12-31 (#148): free, v0.3, F13.
 2. **Detecting another redirect module (developer):** how to detect the redirect modules of the larger SEO plugins without reading their data; the plugin's code or documented constants decide. If one cannot be detected reliably, show nothing for it (F9).
    **Answered (#146):** by a class or a constant only, never by reading the other plugin's data. `Companions::KNOWN` in `src/Companions.php` lists `Redirection` (constant `REDIRECTION_VERSION`), `Safe Redirect Manager` (class `SRM_Safe_Redirect_Manager`) and `Simple 301 Redirects` (class `Simple301Redirects`). Classes are checked with `class_exists( …, false )`, so nothing is autoloaded, and constants with `defined()`. Modules that cannot be told from code are left out, as the comment there lists. Cited: `CompanionsTest::test_a_detected_symbol_is_named_and_the_line_shows`, `test_a_defined_constant_is_named_and_the_line_shows`, `test_no_symbol_no_line`. Open: the three symbols are not yet checked against those plugins' releases; the code's comment places that in the release gate's conflict suite (QUALITY §9).
 3. **Measure the numbers (developer):** the 2,000-row log cap, the 10,000-rule cap and the 5 ms lookup target are starting values; confirm them on the large fixture and record the result in the first PR. Change a number only with the measurement.
