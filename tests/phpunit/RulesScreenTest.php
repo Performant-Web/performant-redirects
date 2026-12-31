@@ -415,7 +415,7 @@ class RulesScreenTest extends WP_UnitTestCase {
 	public function test_a_kind_outside_the_set_is_refused_and_stores_nothing() {
 		$notice = $this->save( '/a', '/b', 200 );
 		$this->assertSame( 'error', $notice['type'] );
-		$this->assertSame( 'Choose 301, 302, 307 or 410.', $notice['message'] );
+		$this->assertSame( 'Choose 301, 302, 303, 307, 308 or 410.', $notice['message'] );
 		$this->assertSame( 0, RuleStore::count() );
 	}
 }

@@ -145,7 +145,7 @@ class RequestHandlerTest extends WP_UnitTestCase {
 	}
 
 	public function test_each_kind_redirects_with_its_status() {
-		foreach ( array( 301, 302, 307 ) as $kind ) {
+		foreach ( array( 301, 302, 303, 307, 308 ) as $kind ) {
 			$this->sent = array();
 			$this->rule( '/old-' . $kind, '/new-page', $kind );
 			$this->visit( '/old-' . $kind );

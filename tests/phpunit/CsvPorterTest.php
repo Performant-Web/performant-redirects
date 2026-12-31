@@ -92,6 +92,17 @@ class CsvPorterTest extends WP_UnitTestCase {
 		$this->assertSame( 1, RuleStore::count() );
 	}
 
+	public function test_a_308_and_a_303_row_round_trip_through_export_and_check() {
+		$this->store( '/old-308', '/new-308', 308 );
+		$this->store( '/old-303', '/new-303', 303 );
+		$exported = CsvPorter::export();
+		$this->assertStringContainsString( '"/old-308","/new-308","308","exact"', $exported );
+		$this->assertStringContainsString( '"/old-303","/new-303","303","exact"', $exported );
+		$result = CsvPorter::check( $exported, true );
+		$this->assertSame( array( 308, 303 ), array_column( $result['valid'], 'kind' ) );
+		$this->assertSame( array(), $result['errors'] );
+	}
+
 	public function test_check_sees_earlier_rows_in_the_same_file() {
 		$csv    = "source,target,kind,match\n/a,/b,301,exact\n/b,/a,301,exact\n/a,/z,301,exact\n";
 		$result = CsvPorter::check( $csv );

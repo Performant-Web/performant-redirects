@@ -476,7 +476,7 @@ final class RulesScreen {
 		echo '<tr><th><label for="perfredir-target">' . esc_html__( 'Target', 'performant-redirects' ) . '</label></th><td><input id="perfredir-target" name="target" type="text" class="regular-text code" value="' . esc_attr( $rule['target'] ) . '" placeholder="/new-page" /><p class="description">' . esc_html__( 'Ignored for 410 Gone.', 'performant-redirects' ) . '</p></td></tr>';
 		echo '<tr><th>' . esc_html__( 'Kind', 'performant-redirects' ) . '</th><td>';
 		foreach ( RuleStore::KINDS as $kind ) {
-			$label = 410 === $kind ? __( '410 Gone', 'performant-redirects' ) : (string) $kind;
+			$label = self::kind_label( $kind );
 			echo '<label><input type="radio" name="kind" value="' . esc_attr( (string) $kind ) . '"' . checked( (int) $rule['kind'], $kind, false ) . ' /> ' . esc_html( $label ) . '</label> ';
 		}
 		echo '</td></tr>';
@@ -487,6 +487,25 @@ final class RulesScreen {
 		echo '</td></tr></table>';
 		submit_button( $rule['id'] ? __( 'Save redirect', 'performant-redirects' ) : __( 'Add redirect', 'performant-redirects' ) );
 		echo '<p class="description">' . esc_html__( 'If your site uses a page cache or CDN, a new rule may not apply until that cache is cleared.', 'performant-redirects' ) . '</p></form>';
+	}
+
+	/**
+	 * The radio label for a kind: the number, with a name for the codes people often ask about.
+	 *
+	 * @param int $kind A value from RuleStore::KINDS.
+	 * @return string The label.
+	 */
+	private static function kind_label( int $kind ): string {
+		switch ( $kind ) {
+			case 410:
+				return __( '410 Gone', 'performant-redirects' );
+			case 303:
+				return __( '303 See other', 'performant-redirects' );
+			case 308:
+				return __( '308 Permanent (method kept)', 'performant-redirects' );
+			default:
+				return (string) $kind;
+		}
 	}
 
 	/**

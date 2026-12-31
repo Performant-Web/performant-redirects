@@ -62,7 +62,7 @@ final class Cli {
 	 * : Where it goes. Not needed for 410.
 	 *
 	 * [--kind=<kind>]
-	 * : 301 (default), 302, 307 or 410.
+	 * : 301 (default), 302, 303, 307, 308 or 410.
 	 *
 	 * [--regex]
 	 * : Treat <source> as a regular expression (a pattern rule). Quote it.

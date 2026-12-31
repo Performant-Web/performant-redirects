@@ -162,7 +162,7 @@ class RestApiRulesTest extends WP_UnitTestCase {
 	}
 
 	public function test_bad_args_are_400(): void {
-		$response = $this->call( 'POST', '/rules', array( 'source' => '/a', 'target' => '/b', 'kind' => 308 ) );
+		$response = $this->call( 'POST', '/rules', array( 'source' => '/a', 'target' => '/b', 'kind' => 304 ) );
 		$this->assertSame( 400, $response->get_status() );
 		$this->assertSame( 400, $this->call( 'GET', '/rules', array( 'per_page' => 500 ) )->get_status() );
 	}

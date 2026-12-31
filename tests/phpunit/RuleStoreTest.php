@@ -94,11 +94,19 @@ class RuleStoreTest extends WP_UnitTestCase {
 		$this->assertCode( 'perfredir_other_host', RuleStore::add( $this->rule( 'https://other.example/x' ) ) );
 	}
 
+	public function test_303_and_308_save_and_304_is_refused() {
+		$this->assertIsInt( RuleStore::add( $this->rule( '/see-other', '/other', 303 ) ) );
+		$this->assertIsInt( RuleStore::add( $this->rule( '/moved', '/elsewhere', 308 ) ) );
+		$this->assertSame( 303, RuleStore::find( Matcher::keys( '/see-other' ) )[0]['kind'] );
+		$this->assertSame( 308, RuleStore::find( Matcher::keys( '/moved' ) )[0]['kind'] );
+		$this->assertCode( 'perfredir_bad_kind', RuleStore::add( $this->rule( '/not-modified', '/x', 304 ) ) );
+	}
+
 	public function test_kind_and_target_rules() {
 		$this->assertIsInt( RuleStore::add( $this->rule( '/gone', '', 410 ) ) );
 		$this->assertSame( '', RuleStore::find( Matcher::keys( '/gone' ) )[0]['target'] );
 		$this->assertCode( 'perfredir_missing_target', RuleStore::add( $this->rule( '/a', '', 301 ) ) );
-		$this->assertCode( 'perfredir_bad_kind', RuleStore::add( $this->rule( '/b', '/x', 308 ) ) );
+		$this->assertCode( 'perfredir_bad_kind', RuleStore::add( $this->rule( '/b', '/x', 304 ) ) );
 		$this->assertCode( 'perfredir_bad_target', RuleStore::add( $this->rule( '/c', 'new-page' ) ) );
 		$this->assertCode( 'perfredir_bad_target', RuleStore::add( $this->rule( '/d', '//evil.example/x' ) ) );
 		$this->assertCode( 'perfredir_bad_target', RuleStore::add( $this->rule( '/e', '/x/*' ) ) );
