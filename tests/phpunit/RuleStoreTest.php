@@ -194,4 +194,65 @@ class RuleStoreTest extends WP_UnitTestCase {
 		$this->assertCode( 'perfredir_query_empty', RuleStore::add( $this->rule( '/page?' ) ) );
 		$this->assertCode( 'perfredir_query_repeated', RuleStore::add( $this->rule( '/page?a=1&a=2' ) ) );
 	}
+
+	private function pattern( string $pattern, string $target = '/new/$1' ) {
+		return RuleStore::add(
+			array(
+				'source' => $pattern,
+				'target' => $target,
+				'kind'   => 301,
+				'match'  => 'regex',
+			)
+		);
+	}
+
+	public function test_a_pattern_rule_saves_as_typed(): void {
+		$id = $this->pattern( '  /Old/(.*)  ' );
+		$this->assertIsInt( $id );
+		$rule = RuleStore::get( $id );
+		$this->assertSame( 'regex', $rule['match'] );
+		$this->assertSame( '/Old/(.*)', $rule['source'] );
+		$this->assertSame( Matcher::key( 'regex', '/Old/(.*)' ), $rule['lookup_key'] );
+	}
+
+	public function test_a_refused_pattern_returns_its_code(): void {
+		$result = $this->pattern( '(a+)+' );
+		$this->assertWPError( $result );
+		$this->assertSame( 'perfredir_pattern_nested', $result->get_error_code() );
+	}
+
+	public function test_the_same_pattern_twice_is_a_duplicate(): void {
+		$this->pattern( '/old/(.*)' );
+		$this->assertSame( 'perfredir_duplicate', $this->pattern( '/old/(.*)' )->get_error_code() );
+	}
+
+	public function test_the_101st_pattern_is_refused(): void {
+		for ( $i = 1; $i <= 100; $i++ ) {
+			$this->assertIsInt( $this->pattern( "/p{$i}/(.*)" ) );
+		}
+		$this->assertSame( 100, \Performant\Redirects\PatternList::count() );
+		$this->assertSame( 'perfredir_pattern_cap', $this->pattern( '/p101/(.*)' )->get_error_code() );
+		$exact = RuleStore::add(
+			array(
+				'source' => '/plain',
+				'target' => '/x',
+				'kind'   => 301,
+			)
+		);
+		$this->assertIsInt( $exact );
+	}
+
+	public function test_changing_the_pattern_resets_hits(): void {
+		global $wpdb;
+		$id = $this->pattern( '/old/(.*)' );
+		$wpdb->update( Lifecycle::table_names()[0], array( 'hits' => 5 ), array( 'id' => $id ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+		$input = array(
+			'source' => '/older/(.*)',
+			'target' => '/new/$1',
+			'kind'   => 301,
+			'match'  => 'regex',
+		);
+		$this->assertTrue( RuleStore::update( $id, $input ) );
+		$this->assertSame( 0, (int) RuleStore::get( $id )['hits'] );
+	}
 }

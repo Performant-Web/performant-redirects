@@ -73,6 +73,10 @@ final class RuleStore {
 		if ( is_wp_error( $checked ) ) {
 			return $checked;
 		}
+		$full = PatternList::refuse_if_full( $checked['match'], '' );
+		if ( $full ) {
+			return $full;
+		}
 		$count = self::count();
 		if ( is_wp_error( $count ) ) {
 			return $count;
@@ -161,6 +165,10 @@ final class RuleStore {
 		$checked = self::prepare_row( $input, (int) $id );
 		if ( is_wp_error( $checked ) ) {
 			return $checked;
+		}
+		$full = PatternList::refuse_if_full( $checked['match'], (string) $existing['match'] );
+		if ( $full ) {
+			return $full;
 		}
 
 		// The owner has taken the rule over, so a later change back never deletes it (SPEC F12).
@@ -364,6 +372,9 @@ final class RuleStore {
 		if ( $missing ) {
 			return $missing;
 		}
+		if ( isset( $input['match'] ) && 'regex' === $input['match'] ) {
+			return self::validate_pattern( $input );
+		}
 		$source = self::parse_source( isset( $input['source'] ) ? (string) $input['source'] : '' );
 		if ( is_wp_error( $source ) ) {
 			return $source;
@@ -381,6 +392,34 @@ final class RuleStore {
 			'target'         => $target,
 			'kind'           => $kind,
 			'query_path_key' => 'query' === $source['match'] ? Matcher::path_key( $source['path'] ) : null,
+		);
+	}
+
+	/**
+	 * Checks a pattern rule: the pattern as typed, then the target as for any rule.
+	 *
+	 * @param array<string, mixed> $input What the owner typed.
+	 * @return array<string, mixed>|WP_Error
+	 */
+	private static function validate_pattern( array $input ) {
+		$pattern = trim( isset( $input['source'] ) ? (string) $input['source'] : '' );
+		$checked = Pattern::check( $pattern );
+		if ( is_wp_error( $checked ) ) {
+			return $checked;
+		}
+		$kind   = isset( $input['kind'] ) ? (int) $input['kind'] : 0;
+		$target = self::check_target( isset( $input['target'] ) ? trim( (string) $input['target'] ) : '', $kind, true );
+		if ( is_wp_error( $target ) ) {
+			return $target;
+		}
+
+		return array(
+			'lookup_key'     => Matcher::key( 'regex', $pattern ),
+			'source'         => $pattern,
+			'match'          => 'regex',
+			'target'         => $target,
+			'kind'           => $kind,
+			'query_path_key' => null,
 		);
 	}
 

@@ -442,4 +442,26 @@ class RestApiRulesTest extends WP_UnitTestCase {
 		$this->assertSame( 'perfredir_empty_source', $response->get_data()['code'] );
 		$this->assertSame( 0, $this->call( 'GET', '/rules' )->get_data()['total'] );
 	}
+
+	public function test_match_regex_on_post_and_put(): void {
+		$response = $this->call( 'POST', '/rules', array( 'source' => '/old/(.*)', 'target' => '/new/$1', 'match' => 'regex' ) );
+		$this->assertSame( 201, $response->get_status() );
+		$this->assertSame( 'regex', $response->get_data()['match'] );
+		$id  = $response->get_data()['id'];
+		$put = $this->call( 'PUT', "/rules/$id", array( 'source' => '/older/(.*)', 'target' => '/new/$1', 'match' => 'regex' ) );
+		$this->assertSame( 200, $put->get_status() );
+		$this->assertSame( '/older/(.*)', $put->get_data()['source'] );
+		$loop = $this->call( 'POST', '/rules', array( 'source' => '/blog/(.*)', 'target' => '/blog/$1', 'match' => 'regex' ) );
+		$this->assertSame( 400, $loop->get_status() );
+		$this->assertSame( 'perfredir_loop', $loop->as_error()->get_error_code() );
+		$bad = $this->call( 'POST', '/rules', array( 'source' => '(a+)+', 'target' => '/x', 'match' => 'regex' ) );
+		$this->assertSame( 400, $bad->get_status() );
+		$this->assertSame( 'perfredir_pattern_nested', $bad->as_error()->get_error_code() );
+	}
+
+	public function test_match_bogus_is_400(): void {
+		$response = $this->call( 'POST', '/rules', array( 'source' => '/a', 'target' => '/b', 'match' => 'bogus' ) );
+		$this->assertSame( 400, $response->get_status() );
+		$this->assertSame( 'rest_invalid_param', $response->as_error()->get_error_code() );
+	}
 }

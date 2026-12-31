@@ -212,13 +212,24 @@ final class Pattern {
 	}
 
 	/**
-	 * Wraps the pattern as the matcher will and runs it once.
+	 * The pattern as the matcher runs it: anchored, case-insensitive, UTF-8, with `#` escaped.
+	 *
+	 * @param string $pattern The pattern as typed.
+	 * @return string
+	 */
+	public static function wrap( string $pattern ): string {
+		$escaped = preg_replace( '/(?<!\\\\)((?:\\\\\\\\)*)#/', '$1\\#', $pattern );
+
+		return '#^(?:' . $escaped . ')$#iu';
+	}
+
+	/**
+	 * Runs the wrapped pattern once.
 	 *
 	 * @param string $pattern The pattern.
 	 * @return true|WP_Error
 	 */
 	private static function compile( string $pattern ) {
-		$escaped = preg_replace( '/(?<!\\\\)((?:\\\\\\\\)*)#/', '$1\\#', $pattern );
 		$message = '';
 		// phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_set_error_handler -- Captures the compile message; restored below.
 		set_error_handler(
@@ -227,7 +238,7 @@ final class Pattern {
 				return true;
 			}
 		);
-		$result = preg_match( '#^(?:' . $escaped . ')$#iu', '' );
+		$result = preg_match( self::wrap( $pattern ), '' );
 		restore_error_handler();
 		if ( false === $result ) {
 			$reason = '' !== $message ? $message : ( function_exists( 'preg_last_error_msg' ) ? preg_last_error_msg() : '' );
