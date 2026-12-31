@@ -6,7 +6,7 @@
  */
 
 // Test code: raw superglobals and direct queries are the point.
-// phpcs:disable WordPress.Security, WordPress.NamingConventions.PrefixAllGlobals, WordPress.DB
+// phpcs:disable WordPress.Security, WordPress.NamingConventions.PrefixAllGlobals, WordPress.DB, WordPress.Arrays.ArrayDeclarationSpacing
 
 namespace Performant\Redirects\Tests;
 
@@ -242,17 +242,108 @@ class ToolsAndSettingsTest extends WP_UnitTestCase {
 		return (string) $wpdb->get_var( "SELECT autoload FROM {$wpdb->options} WHERE option_name = 'perfredir_settings'" );
 	}
 
-	public function test_the_check_report_prints_markup_from_a_csv_line_as_text(): void {
-		$file = wp_tempnam( 'perfredir' );
-		file_put_contents( $file, "source,target,kind,match\n<script>x</script>,<b>y</b>,999,exact\n" ); // phpcs:ignore WordPress.WP.AlternativeFunctions
-		$report = ToolsTab::check_file( $file, false );
-		wp_delete_file( $file );
+	public function test_the_check_report_prints_markup_in_a_reason_as_text(): void {
+		// No reason echoes the CSV line today, so the report is built with markup in it to test the print site.
+		$report = array(
+			'valid'  => 0,
+			'errors' => array(
+				array(
+					'line'   => 2,
+					'reason' => '<script>x</script> <b>y</b>',
+				),
+			),
+		);
 		set_transient( 'perfredir_check_' . get_current_user_id(), $report, 300 );
 		ob_start();
 		ToolsTab::render();
 		$html = (string) ob_get_clean();
+		$this->assertStringContainsString( '&lt;script&gt;x', $html );
+		$this->assertStringContainsString( '&lt;b&gt;y&lt;/b&gt;', $html );
 		$this->assertStringNotContainsString( '<script>x', $html );
 		$this->assertStringNotContainsString( '<b>y</b>', $html );
 		$this->assertSame( 0, RuleStore::count() );
+	}
+
+	public function test_settings_handler_with_a_bad_nonce_is_refused_and_changes_nothing(): void {
+		update_option( 'perfredir_settings', array( 'retention' => 7 ), false );
+		$_POST    = array( 'perfredir_nonce' => 'bad', 'retention' => '90', 'count_hits' => '1' );
+		$_REQUEST = $_POST;
+		try {
+			SettingsTab::handle();
+			$this->fail( 'Expected wp_die.' );
+		} catch ( WPDieException $e ) {
+			$this->assertStringContainsString( 'link you followed has expired', $e->getMessage() );
+		}
+		$this->assertSame( array( 'retention' => 7 ), get_option( 'perfredir_settings' ) );
+	}
+
+	public function test_settings_handler_refuses_an_editor_and_changes_nothing(): void {
+		update_option( 'perfredir_settings', array( 'retention' => 7 ), false );
+		wp_set_current_user( self::factory()->user->create( array( 'role' => 'editor' ) ) );
+		$_POST    = array( 'perfredir_nonce' => wp_create_nonce( RulesScreen::NONCE ), 'retention' => '90' );
+		$_REQUEST = $_POST;
+		try {
+			SettingsTab::handle();
+			$this->fail( 'Expected wp_die.' );
+		} catch ( WPDieException $e ) {
+			$this->assertStringContainsString( 'administrator', $e->getMessage() );
+		}
+		$this->assertSame( array( 'retention' => 7 ), get_option( 'perfredir_settings' ) );
+	}
+
+	public function test_settings_save_keeps_markup_as_text_and_resets_an_out_of_range_number(): void {
+		SettingsTab::save( array( 'retention' => '99999', 'ignored' => "/<script>x</script>\n.<b>y</b>" ) );
+		$saved = get_option( 'perfredir_settings' );
+		$this->assertSame( 30, $saved['retention'] );
+		// The handler keeps list text as typed; the screen escapes it (next test).
+		$this->assertSame( array( '/<script>x</script>', '/.<b>y</b>' ), $saved['ignored_paths'] );
+		$this->assertSame( array(), $saved['ignored_extensions'] );
+	}
+
+	public function test_the_settings_screen_prints_stored_values_escaped(): void {
+		update_option( 'perfredir_settings', array( 'ignored_paths' => array( '/a"><script>x</script>' ), 'ignored_extensions' => array( '.<b>y</b>' ) ), false );
+		ob_start();
+		SettingsTab::render();
+		$html = (string) ob_get_clean();
+		$this->assertStringContainsString( '&lt;script&gt;x&lt;/script&gt;', $html );
+		$this->assertStringContainsString( '&lt;b&gt;y&lt;/b&gt;', $html );
+		$this->assertStringNotContainsString( '<script>x', $html );
+		$this->assertStringNotContainsString( '<b>y</b>', $html );
+	}
+
+	public function test_export_with_a_bad_nonce_is_refused_and_sends_no_file(): void {
+		RuleStore::add( array( 'source' => '/old', 'target' => '/new', 'kind' => 301 ) );
+		$_POST                = array( 'perfredir_nonce' => 'bad' );
+		$_REQUEST             = $_POST;
+		ToolsTab::$terminator = '__return_null';
+		ob_start();
+		try {
+			ToolsTab::handle_export();
+			$this->fail( 'Expected wp_die.' );
+		} catch ( WPDieException $e ) {
+			$this->assertStringContainsString( 'link you followed has expired', $e->getMessage() );
+		} finally {
+			$out                  = (string) ob_get_clean();
+			ToolsTab::$terminator = null;
+		}
+		$this->assertSame( '', $out );
+	}
+
+	public function test_export_refuses_an_editor_and_sends_no_file(): void {
+		wp_set_current_user( self::factory()->user->create( array( 'role' => 'editor' ) ) );
+		$_POST                = array( 'perfredir_nonce' => wp_create_nonce( RulesScreen::NONCE ) );
+		$_REQUEST             = $_POST;
+		ToolsTab::$terminator = '__return_null';
+		ob_start();
+		try {
+			ToolsTab::handle_export();
+			$this->fail( 'Expected wp_die.' );
+		} catch ( WPDieException $e ) {
+			$this->assertStringContainsString( 'administrator', $e->getMessage() );
+		} finally {
+			$out                  = (string) ob_get_clean();
+			ToolsTab::$terminator = null;
+		}
+		$this->assertSame( '', $out );
 	}
 }
