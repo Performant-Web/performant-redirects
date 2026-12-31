@@ -147,6 +147,7 @@ final class CsvPorter {
 			'source' => $row['source'],
 			'target' => $row['target'],
 			'kind'   => $row['kind'],
+			'match'  => $row['match'],
 		);
 		if ( ! $twin ) {
 			return RuleStore::add( $input );
@@ -172,6 +173,9 @@ final class CsvPorter {
 				? __( 'This address is already earlier in the file.', 'performant-redirects' )
 				: __( 'already exists', 'performant-redirects' );
 		}
+		if ( 'regex' === $row['match'] && ! isset( $state['regex'][ $row['lookup_key'] ] ) && count( $state['regex'] ) >= PatternList::MAX ) {
+			return __( 'At most 100 pattern rules. Delete one or use a wildcard rule.', 'performant-redirects' );
+		}
 		$verdict = Guard::check( $row, $twin ? $twin : null, $state['index'] );
 		if ( in_array( $verdict['status'], array( 'loop', 'protected', 'too_long' ), true ) ) {
 			return $verdict['message'];
@@ -195,23 +199,31 @@ final class CsvPorter {
 			$state['index']->remove( $state['keys'][ $row['lookup_key'] ] );
 		}
 		$state['keys'][ $row['lookup_key'] ] = $id;
+		unset( $state['regex'][ $row['lookup_key'] ] );
+		if ( 'regex' === $row['match'] ) {
+			$state['regex'][ $row['lookup_key'] ] = true;
+		}
 		$state['index']->add( array( 'id' => $id ) + $row );
 	}
 
 	/**
 	 * The stored rules in memory, so a big file does not query for every row.
 	 *
-	 * @return array{index: RuleIndex, keys: array<string, int>, next: int}
+	 * @return array{index: RuleIndex, keys: array<string, int>, regex: array<string, bool>, next: int}
 	 */
 	private static function state(): array {
 		$state = array(
 			'index' => new RuleIndex(),
 			'keys'  => array(),
+			'regex' => array(),
 			'next'  => -1,
 		);
 		foreach ( Guard::all_rules() as $rule ) {
 			$state['index']->add( $rule );
 			$state['keys'][ $rule['lookup_key'] ] = $rule['id'];
+			if ( 'regex' === $rule['match'] ) {
+				$state['regex'][ $rule['lookup_key'] ] = true;
+			}
 		}
 
 		return $state;
@@ -233,17 +245,21 @@ final class CsvPorter {
 			},
 			$cells
 		);
-		$row   = RuleStore::validate(
+		$match = isset( $cells[3] ) ? strtolower( $cells[3] ) : '';
+		if ( '' !== $match && ! in_array( $match, array( 'exact', 'wildcard', 'query', 'regex' ), true ) ) {
+			return new WP_Error( 'perfredir_csv_match', __( 'unknown match type', 'performant-redirects' ) );
+		}
+		$row = RuleStore::validate(
 			array(
 				'source' => $cells[0],
 				'target' => $cells[1],
 				'kind'   => $cells[2],
+				'match'  => $match,
 			)
 		);
 		if ( is_wp_error( $row ) ) {
 			return $row;
 		}
-		$match = isset( $cells[3] ) ? strtolower( $cells[3] ) : '';
 		if ( '' !== $match && $match !== $row['match'] ) {
 			return new WP_Error( 'perfredir_csv_match', __( 'The match column must be exact, wildcard for a source ending in /*, or query for a source with ?name=value', 'performant-redirects' ) );
 		}

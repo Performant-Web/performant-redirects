@@ -253,4 +253,46 @@ class CsvPorterTest extends WP_UnitTestCase {
 		$this->assertSame( 1, $result['added'] );
 		$this->assertSame( 0, (int) $wpdb->get_var( 'SELECT hits FROM ' . Lifecycle::table_names()[0] ) ); // phpcs:ignore WordPress.DB
 	}
+
+	public function test_pattern_rules_round_trip_with_the_other_kinds() {
+		$this->store( '/a', '/b' );
+		$this->store( '/blog/*', '/news/*', 302 );
+		$this->store( '/page?m=1', '/page' );
+		$this->assertIsInt( RuleStore::add( array( 'source' => '/old/(.*)', 'target' => '/new/$1', 'kind' => 301, 'match' => 'regex' ) ) );
+		$first = CsvPorter::export();
+		$this->assertStringContainsString( ',"regex"', $first );
+		$this->drop_tables();
+		Lifecycle::install_site();
+		$checked = CsvPorter::check( $first );
+		$this->assertSame( array(), $checked['errors'] );
+		$done = CsvPorter::import( $checked['valid'], false );
+		$this->assertSame( 4, $done['added'] );
+		$this->assertSame( $first, CsvPorter::export() );
+	}
+
+	public function test_a_pattern_row_with_a_back_reference_is_reported_and_nothing_is_saved() {
+		$csv     = "source,target,kind,match\n/ok,/t,301,exact\n\"(a)\\1\",/t,301,regex\n";
+		$checked = CsvPorter::check( $csv );
+		$this->assertSame( array( 3 ), array_column( $checked['errors'], 'line' ) );
+		$this->assertNotSame( '', $checked['errors'][0]['reason'] );
+		$this->assertSame( 0, RuleStore::count() );
+	}
+
+	public function test_the_101st_pattern_row_is_reported_on_its_line() {
+		$csv = "source,target,kind,match\n";
+		for ( $i = 1; $i <= 101; $i++ ) {
+			$csv .= "/p{$i}/(.*),/t,301,regex\n";
+		}
+		$checked = CsvPorter::check( $csv );
+		$this->assertSame( array( 102 ), array_column( $checked['errors'], 'line' ) );
+		$this->assertCount( 100, $checked['valid'] );
+	}
+
+	public function test_an_unknown_match_value_is_reported_and_a_file_without_match_imports() {
+		$bad = CsvPorter::check( "source,target,kind,match\n/a,/b,301,fuzzy\n" );
+		$this->assertSame( 'unknown match type', $bad['errors'][0]['reason'] );
+		$old = CsvPorter::check( "source,target,kind,match\n/a,/b,301\n/c,/d,301,\n" );
+		$this->assertSame( array(), $old['errors'] );
+		$this->assertCount( 2, $old['valid'] );
+	}
 }

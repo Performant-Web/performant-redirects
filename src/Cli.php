@@ -64,15 +64,21 @@ final class Cli {
 	 * [--kind=<kind>]
 	 * : 301 (default), 302, 307 or 410.
 	 *
+	 * [--regex]
+	 * : Treat <source> as a regular expression (a pattern rule). Quote it.
+	 *
 	 * @param string[]             $args       Positional arguments.
 	 * @param array<string, mixed> $assoc_args Flags.
 	 */
 	public function add( $args, $assoc_args ): void {
-		$input  = array(
+		$input = array(
 			'source' => (string) $args[0],
 			'target' => (string) ( $args[1] ?? '' ),
 			'kind'   => (int) ( $assoc_args['kind'] ?? 301 ),
 		);
+		if ( ! empty( $assoc_args['regex'] ) ) {
+			$input['match'] = 'regex';
+		}
 		$valid  = self::ok( RuleStore::validate( $input ) );
 		$source = (string) $valid['source'];
 		$check  = Guard::check( $input );
