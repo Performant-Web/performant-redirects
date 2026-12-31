@@ -74,7 +74,7 @@ Public facts, WordPress.org plugin API, checked 2026-12-25. Installs are buckete
 | Matching on a query string such as `?m=1`, exact, ignored or passed through to the target | **v0.2** | F11 |
 | Redirect codes 303 and 308 | later: not in §7; §6.11 limits us to GET and HEAD, so 308 gains nothing over 301 | §6.11, §7 |
 | Answers 304 and 400, 401, 403, 418, 451, 500–504 | not doing: §7 lists 410 only; an error answer on a rule can take a page down (§3, P2) | §3, §7 |
-| Export as JSON, to copy redirects between sites | later: not in §7; the CSV export covers a copy | §7 |
+| Export as JSON, to copy redirects between sites | v0.3: `{"plugin","version":1,"rules":[{source,target,kind,match}]}`, through the CSV check and batches (F6) | §7 |
 | Export the log (CSV, JSON) | v0.3: CSV, the log's fields in §6.7 (the `GET /log` route already gives JSON) | F4, §6.7 |
 | RSS feed of the log | not doing: a feed would publish the log to anyone who has its address | §6.7 |
 | Import from other redirect plugins | later: not in §7; each importer reads another plugin's data and needs its own tests | §7 |
@@ -214,6 +214,7 @@ v0.1 takes A. A source that belongs to a live page is shown a warning on save: "
    - [ ] Given 5,000 rows, then import runs in batches of 500 with progress (CORE C5) and can be cancelled; the cap in F1 applies.
    - [ ] Given a file over 2 MB or not text, then it is refused with the reason before parsing.
    - [ ] Given an exported file, when imported on an empty site, then the rules are identical (round trip).
+   - [ ] **JSON:** the export has a format choice (CSV default, JSON). The JSON file is `{"plugin":"performant-redirects","version":1,"rules":[{"source","target","kind","match"}]}` by id, with no counts or dates. Import takes either, told apart by a first character `{`, through the same check and batches. Invalid JSON, no `rules` list or a `version` other than 1 is refused with the reason; a bad rule is reported as `rule n`. `export --format=json` does the same in WP-CLI.
 7. **F7 Locked out or something is wrong:** `define( 'PERFORMANT_REDIRECTS_DISABLE', true );` in `wp-config.php`.
    - [ ] Given the constant is true, when any address with a rule is requested, then no rule runs and no log row is written; the Redirects screen shows "All rules are switched off by `wp-config.php`" and still lists, edits and deletes rules.
    - [ ] Given a rule list that makes the site unusable, then the owner can delete rules with `wp performant-redirects delete`, with the screen, or by deactivating the plugin (which keeps data), and a deactivated plugin redirects nothing.
@@ -290,7 +291,7 @@ v0.1 takes A. A source that belongs to a live page is shown a warning on save: "
   7. `RequestHandler`: the two hooks, the kill switch, the method check, sends the redirect or the 410.
   8. `NotFoundLog`: the upsert, ignore list, cap, referrer host.
   9. `LogPruner`: retention and "Clear log" as batched jobs (CORE C5).
-  10. `CsvPorter`: export, import check, batched import.
+  10. `CsvPorter`: export, import check, batched import. `JsonReader` turns a JSON rules file into the rows the check judges and writes the JSON export.
   11. `RulesScreen`: list table, add and edit form, settings, Tools tab (CORE C3). The Rules tab's list table is `RulesTable` (a `WP_List_Table`, so the screen file stays under 300 lines). The Tools tab is `ToolsTab` and the Settings tab is `SettingsTab`, for the same reason.
   12. `LogScreen`: the 404 table and its actions. The 404 log tab is `LogScreen`, its list table `LogTable`.
   13. `RestApi`: the routes (CORE C4). The log routes live in `RestApiLog`, the hit-reset route in `RestApiHits` and the import and export routes in `RestApiImport`, registered by `RestApi` (the file stays under 300 lines).

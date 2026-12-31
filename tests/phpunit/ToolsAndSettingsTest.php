@@ -346,4 +346,30 @@ class ToolsAndSettingsTest extends WP_UnitTestCase {
 		}
 		$this->assertSame( '', $out );
 	}
+
+	public function test_export_with_format_json_sends_application_json(): void {
+		RuleStore::add(
+			array(
+				'source' => '/old',
+				'target' => '/new',
+				'kind'   => 301,
+			)
+		);
+		$_POST                = array(
+			'perfredir_nonce' => wp_create_nonce( RulesScreen::NONCE ),
+			'format'          => 'json',
+		);
+		$_REQUEST             = $_POST;
+		ToolsTab::$terminator = '__return_null';
+		ob_start();
+		try {
+			ToolsTab::handle_export();
+			$out = (string) ob_get_contents();
+		} finally {
+			ob_end_clean();
+			ToolsTab::$terminator = null;
+		}
+		$this->assertSame( 1, json_decode( $out, true )['version'] );
+		$this->assertStringContainsString( '"/old"', $out );
+	}
 }

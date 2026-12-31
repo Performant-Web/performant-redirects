@@ -295,4 +295,46 @@ class CsvPorterTest extends WP_UnitTestCase {
 		$this->assertSame( array(), $old['errors'] );
 		$this->assertCount( 2, $old['valid'] );
 	}
+
+	public function test_json_export_imports_identical_on_an_empty_site(): void {
+		foreach ( array( array( '/a', '/x' ), array( '/dir/*', '/y' ), array( '/p?id=1', '/z' ), array( '^/post-(\\d+)$', '/n/$1' ) ) as $pair ) {
+			RuleStore::add(
+				array(
+					'source' => $pair[0],
+					'target' => $pair[1],
+					'kind'   => 301,
+				)
+			);
+		}
+		$json = CsvPorter::export_json();
+		$this->assertStringContainsString( '"version": 1', $json );
+		$csv = CsvPorter::export();
+		$this->drop_tables();
+		Lifecycle::install_site();
+
+		$report = CsvPorter::check( $json );
+		$this->assertSame( array(), $report['errors'] );
+		$this->assertCount( 4, $report['valid'] );
+		CsvPorter::import( $report['valid'], false );
+		$this->assertSame( $csv, CsvPorter::export() );
+		$this->assertSame( $json, CsvPorter::export_json() );
+	}
+
+	public function test_json_that_is_invalid_or_version_2_is_refused_with_a_reason(): void {
+		$bad = CsvPorter::check( '{"rules": [' );
+		$this->assertWPError( $bad );
+		$this->assertSame( 'perfredir_json_invalid', $bad->get_error_code() );
+		$v2 = CsvPorter::check( '{"version":2,"rules":[]}' );
+		$this->assertSame( 'perfredir_json_version', $v2->get_error_code() );
+		$none = CsvPorter::check( '{"version":1}' );
+		$this->assertSame( 'perfredir_json_rules', $none->get_error_code() );
+	}
+
+	public function test_a_bad_json_rule_is_reported_by_its_position(): void {
+		$json   = '{"version":1,"rules":[{"source":"/a","target":"/b","kind":301},{"source":"/c","kind":301},{"source":"/wp-admin/x","target":"/t","kind":301}]}';
+		$report = CsvPorter::check( $json );
+		$this->assertCount( 1, $report['valid'] );
+		$this->assertSame( array( 2, 3 ), array_column( $report['errors'], 'line' ) );
+		$this->assertStringContainsString( 'rule 2', $report['errors'][0]['reason'] );
+	}
 }

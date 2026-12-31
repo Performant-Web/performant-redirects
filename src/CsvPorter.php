@@ -35,6 +35,29 @@ final class CsvPorter {
 	 * @return string
 	 */
 	public static function export(): string {
+		$out = self::line( self::HEADER );
+		foreach ( self::ordered_rules() as $rule ) {
+			$out .= self::line( array( $rule['source'], $rule['target'], (string) $rule['kind'], $rule['match'] ) );
+		}
+
+		return $out;
+	}
+
+	/**
+	 * Every rule as the JSON document, oldest first.
+	 *
+	 * @return string
+	 */
+	public static function export_json(): string {
+		return JsonReader::export( self::ordered_rules() );
+	}
+
+	/**
+	 * Every stored rule, by id.
+	 *
+	 * @return array<int, array<string, mixed>>
+	 */
+	private static function ordered_rules(): array {
 		$rules = Guard::all_rules();
 		usort(
 			$rules,
@@ -42,12 +65,8 @@ final class CsvPorter {
 				return $a['id'] <=> $b['id'];
 			}
 		);
-		$out = self::line( self::HEADER );
-		foreach ( $rules as $rule ) {
-			$out .= self::line( array( $rule['source'], $rule['target'], (string) $rule['kind'], $rule['match'] ) );
-		}
 
-		return $out;
+		return $rules;
 	}
 
 	/**
@@ -65,18 +84,25 @@ final class CsvPorter {
 		if ( false !== strpos( $csv, "\0" ) || ! preg_match( '//u', $csv ) ) {
 			return new WP_Error( 'perfredir_csv_not_text', __( 'That file is not a text file. Export a CSV and try again.', 'performant-redirects' ) );
 		}
-		$csv     = (string) preg_replace( '/^\xEF\xBB\xBF/', '', $csv );
-		$records = self::records( $csv );
-		$first   = array_shift( $records );
-		if ( null === $first || array_map( 'strtolower', array_map( 'trim', $first['cells'] ) ) !== self::HEADER ) {
-			return self::failed( 1, __( 'The first line must be: source,target,kind,match', 'performant-redirects' ) );
+		$csv = (string) preg_replace( '/^\xEF\xBB\xBF/', '', $csv );
+		if ( JsonReader::looks_like( $csv ) ) {
+			$records = JsonReader::records( $csv );
+			if ( is_wp_error( $records ) ) {
+				return $records;
+			}
+		} else {
+			$records = self::records( $csv );
+			$first   = array_shift( $records );
+			if ( null === $first || array_map( 'strtolower', array_map( 'trim', $first['cells'] ) ) !== self::HEADER ) {
+				return self::failed( 1, __( 'The first line must be: source,target,kind,match', 'performant-redirects' ) );
+			}
 		}
 
 		$state = self::state();
 		$valid = array();
 		$bad   = array();
 		foreach ( $records as $record ) {
-			$row = self::read_row( $record['cells'] );
+			$row = isset( $record['cells'] ) ? self::read_row( $record['cells'] ) : new WP_Error( 'perfredir_json_rule', $record['error'] ?? '' );
 			$why = is_wp_error( $row ) ? $row->get_error_message() : self::judge( $row, $replace, $state );
 			if ( null === $why ) {
 				$valid[] = $row + array( 'line' => $record['line'] );

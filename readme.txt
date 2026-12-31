@@ -59,6 +59,7 @@ A refused rule or a missing id exits with status 1.
 * In development.
 * The 404 log can redirect several ticked addresses to one target in one step; each still passes the loop and protected-address checks.
 * The 404 log can be downloaded as a CSV file (address, referrer host, hits, first and last seen), with the same formula protection as the rules export.
+* Rules can be exported and imported as JSON too (Tools tab, or `export --format=json`); the import tells the two formats apart and checks a JSON file the same way as a CSV.
 * CSV export and import and `wp performant-redirects add --regex` handle regular-expression redirects (`regex` in the match column).
 * The Rules screen can add and edit regular-expression redirects (a Match choice), tags them "Pattern" in the list, and shows why a pattern was refused.
 * The rules table gets an index on the match type and the ID, so the list of pattern rules is read through an index. The upgrade keeps every rule.
