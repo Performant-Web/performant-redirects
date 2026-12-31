@@ -53,6 +53,7 @@ A refused rule or a missing id exits with status 1.
 
 = 0.3.0 =
 * In development.
+* Pattern rules now apply when a visitor asks for a missing page, after exact, query and wildcard rules, lowest ID first. A pattern that takes too long to test counts as no match. `$1` to `$9` in the target are the groups the pattern captured.
 * The rules table gets an index on the match type and the ID, so the list of pattern rules is read through an index. The upgrade keeps every rule.
 
 = 0.2.0 =

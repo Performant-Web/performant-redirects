@@ -69,8 +69,18 @@ final class RequestHandler {
 		$pairs    = QueryKey::request_pairs( $split['query'] );
 		$path_key = array() === $pairs ? null : Matcher::path_key( $path );
 		$found    = Matcher::pick( RuleStore::find( Matcher::keys( $path ), $path_key ), $path, $pairs );
+		$captures = null;
 		if ( null === $found ) {
-			return;
+			// Only after the lookup missed, in id order (F13).
+			$hit = Pattern::first_match( PatternList::rows(), $path );
+			if ( null === $hit ) {
+				return;
+			}
+			$found    = array(
+				'rule'      => $hit['rule'],
+				'remainder' => '',
+			);
+			$captures = $hit['captures'];
 		}
 		$rule               = $found['rule'];
 		self::$rule_applied = true;
@@ -90,7 +100,9 @@ final class RequestHandler {
 		}
 		// A query rule sends the target's own query only: the request's pairs are not carried (SPEC F11).
 		$carried = 'query' === $rule['match'] ? '' : $split['query'];
-		$to      = Target::build( (string) $rule['target'], $found['remainder'], $carried );
+		$to      = null === $captures
+			? Target::build( (string) $rule['target'], $found['remainder'], $carried )
+			: Target::build_pattern( (string) $rule['target'], $captures, $carried );
 		wp_redirect( $to, (int) $rule['kind'], 'Performant Redirects' ); // phpcs:ignore WordPress.Security.SafeRedirect.wp_redirect_wp_redirect -- The owner typed the target; the request never chooses it.
 		self::end();
 	}
