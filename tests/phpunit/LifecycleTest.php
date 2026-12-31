@@ -60,6 +60,7 @@ class LifecycleTest extends WP_UnitTestCase {
 			array(
 				'PRIMARY'        => 0,
 				'lookup_key'     => 0,
+				'match_id'       => 1,
 				'query_path_key' => 1,
 			),
 			$this->indexes( $rules )
@@ -74,7 +75,7 @@ class LifecycleTest extends WP_UnitTestCase {
 			),
 			$this->indexes( $log )
 		);
-		$this->assertSame( '3', get_option( Lifecycle::VERSION_OPTION ) );
+		$this->assertSame( '4', get_option( Lifecycle::VERSION_OPTION ) );
 	}
 
 	public function test_activating_twice_changes_nothing() {
@@ -105,6 +106,20 @@ class LifecycleTest extends WP_UnitTestCase {
 		$wpdb->query( "DROP TABLE `{$log}`" ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.DirectDatabaseQuery
 
 		$this->assertSame( array( $log ), Lifecycle::table_errors() );
+	}
+
+	public function test_a_rules_table_without_the_match_id_key_is_not_recorded_as_up_to_date() {
+		Lifecycle::activate();
+		global $wpdb;
+		$rules = Lifecycle::table_names()[0];
+		$wpdb->query( "ALTER TABLE `{$rules}` DROP INDEX match_id" ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.DirectDatabaseQuery
+		update_option( Lifecycle::VERSION_OPTION, '3', false );
+		add_filter( 'dbdelta_queries', '__return_empty_array' );
+
+		Lifecycle::maybe_upgrade();
+
+		remove_filter( 'dbdelta_queries', '__return_empty_array' );
+		$this->assertSame( '3', get_option( Lifecycle::VERSION_OPTION ) );
 	}
 
 	public function test_upgrade_runs_when_the_stored_version_is_lower() {

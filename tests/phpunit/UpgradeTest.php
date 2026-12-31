@@ -121,7 +121,7 @@ class UpgradeTest extends WP_UnitTestCase {
 			$this->assertNull( $after[ $i ]['last_hit'] );
 			$this->assertSame( 'manual', $after[ $i ]['origin'] );
 		}
-		$this->assertSame( '3', get_option( Lifecycle::VERSION_OPTION ) );
+		$this->assertSame( '4', get_option( Lifecycle::VERSION_OPTION ) );
 		$this->assertSame( array(), Lifecycle::table_errors() );
 	}
 
@@ -136,7 +136,7 @@ class UpgradeTest extends WP_UnitTestCase {
 
 		$this->assertSame( $rows, $this->rows() );
 		$this->assertSame( $create, $this->create_table() );
-		$this->assertSame( '3', get_option( Lifecycle::VERSION_OPTION ) );
+		$this->assertSame( '4', get_option( Lifecycle::VERSION_OPTION ) );
 	}
 
 	public function test_a_site_already_at_v2_runs_nothing() {
@@ -152,7 +152,7 @@ class UpgradeTest extends WP_UnitTestCase {
 
 		remove_filter( 'dbdelta_queries', $counter );
 		$this->assertSame( 0, $runs, 'No migration runs at the current version.' );
-		$this->assertSame( '3', get_option( Lifecycle::VERSION_OPTION ) );
+		$this->assertSame( '4', get_option( Lifecycle::VERSION_OPTION ) );
 	}
 
 	public function test_the_version_is_not_recorded_when_a_new_column_is_missing() {
@@ -190,6 +190,102 @@ class UpgradeTest extends WP_UnitTestCase {
 		Lifecycle::maybe_upgrade();
 
 		$this->assertSame( \Performant\Redirects\Matcher::path_key( '/q' ), $wpdb->get_var( "SELECT query_path_key FROM `{$rules}` WHERE `match` = 'query'" ) ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.DirectDatabaseQuery
-		$this->assertSame( '3', get_option( Lifecycle::VERSION_OPTION ) );
+		$this->assertSame( '4', get_option( Lifecycle::VERSION_OPTION ) );
+	}
+
+	/**
+	 * The v0.2 site at DB_VERSION 3: the rules table without the match_id key, with a rule of each origin and match kind, with hits set.
+	 */
+	private function install_v3(): void {
+		global $wpdb;
+		$charset = $wpdb->get_charset_collate();
+		$rules   = Lifecycle::table_names()[0];
+		// phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.DirectDatabaseQuery
+		$wpdb->query(
+			"CREATE TABLE {$rules} (
+  id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+  lookup_key char(40) NOT NULL,
+  source varchar(1000) NOT NULL,
+  `match` varchar(8) NOT NULL,
+  target varchar(2000) NOT NULL,
+  kind smallint(5) unsigned NOT NULL,
+  created datetime NOT NULL,
+  hits int(10) unsigned NOT NULL DEFAULT 0,
+  last_hit datetime NULL DEFAULT NULL,
+  origin varchar(6) NOT NULL DEFAULT 'manual',
+  query_path_key char(40) NULL DEFAULT NULL,
+  PRIMARY KEY  (id),
+  UNIQUE KEY lookup_key (lookup_key),
+  KEY query_path_key (query_path_key)
+) {$charset};"
+		);
+		$rows = array(
+			array( 'exact', '/exact-1', '/new-exact-1', 301, 'manual', null, 4, '2026-02-01 09:00:00' ),
+			array( 'wildcard', '/wild/*', '/new-wild', 302, 'manual', null, 0, null ),
+			array( 'query', '/q?m=1', '/q', 301, 'auto', '/q', 7, '2026-03-01 09:00:00' ),
+			array( 'exact', '/gone', '/gone', 410, 'auto', null, 1, '2026-04-01 09:00:00' ),
+		);
+		foreach ( $rows as $row ) {
+			list( $match, $source, $target, $kind, $origin, $path_key, $hits, $last_hit ) = $row;
+			$wpdb->insert(
+				$rules,
+				array(
+					'lookup_key'     => sha1( "{$match}|{$source}" ),
+					'source'         => $source,
+					'match'          => $match,
+					'target'         => $target,
+					'kind'           => $kind,
+					'created'        => '2026-01-01 10:00:00',
+					'hits'           => $hits,
+					'last_hit'       => $last_hit,
+					'origin'         => $origin,
+					'query_path_key' => null === $path_key ? null : \Performant\Redirects\Matcher::path_key( $path_key ),
+				)
+			);
+		}
+		// phpcs:enable
+		update_option( Lifecycle::VERSION_OPTION, '3', false );
+	}
+
+	/**
+	 * The columns of one index on the rules table, in key order.
+	 *
+	 * @param string $key The index name.
+	 * @return string[]
+	 */
+	private function index_columns( string $key ): array {
+		global $wpdb;
+		$rules = Lifecycle::table_names()[0];
+		$rows  = $wpdb->get_results( "SHOW INDEX FROM `{$rules}` WHERE Key_name = '{$key}'" ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.DirectDatabaseQuery
+		return array_map( static fn ( $row ) => $row->Column_name, $rows ); // phpcs:ignore WordPress.NamingConventions.ValidVariableName
+	}
+
+	public function test_upgrade_from_v3_adds_the_match_id_key_and_keeps_every_rule() {
+		$this->install_v3();
+		$before = $this->rows();
+		$this->assertCount( 4, $before );
+
+		Lifecycle::maybe_upgrade();
+
+		$this->assertSame( $before, $this->rows(), 'Every rule keeps every value, hits and origin included.' );
+		$this->assertSame( array( 'match', 'id' ), $this->index_columns( 'match_id' ) );
+		$this->assertSame( '4', get_option( Lifecycle::VERSION_OPTION ) );
+		$this->assertSame( array(), Lifecycle::table_errors() );
+	}
+
+	public function test_running_the_v4_upgrade_twice_changes_the_key_and_rows_not_at_all() {
+		$this->install_v3();
+		Lifecycle::maybe_upgrade();
+		$rows   = $this->rows();
+		$create = $this->create_table();
+		$key    = $this->index_columns( 'match_id' );
+
+		Lifecycle::install_site();
+		Lifecycle::maybe_upgrade();
+
+		$this->assertSame( $rows, $this->rows() );
+		$this->assertSame( $create, $this->create_table() );
+		$this->assertSame( $key, $this->index_columns( 'match_id' ) );
+		$this->assertSame( '4', get_option( Lifecycle::VERSION_OPTION ) );
 	}
 }
