@@ -126,7 +126,7 @@ final class RedirectionImporter {
 			return sprintf( __( 'skipped: not supported (match %s)', 'performant-redirects' ), (string) $row['match_type'] );
 		}
 		$code = (int) $row['action_code'];
-		if ( ! in_array( $code, array( 301, 302, 307, 410 ), true ) ) {
+		if ( ! in_array( $code, RuleStore::KINDS, true ) ) {
 			/* translators: %d: an HTTP status code. */
 			return sprintf( __( 'skipped: not supported (code %d)', 'performant-redirects' ), $code );
 		}

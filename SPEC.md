@@ -119,7 +119,7 @@ All of it free. The free tier does the basic job completely.
 
 | Capability | In v0.1 |
 | --- | --- |
-| Redirect one address to another with 301, 302, 307; "gone" with 410 | yes |
+| Redirect one address to another with 301, 302, 307 (303, 308 from v0.3); "gone" with 410 | yes |
 | Exact match, case-insensitive, trailing slash ignored, percent-encoded and Unicode paths equal | yes |
 | Wildcard match: a source ending in `*`, with `*` in the target standing for the matched remainder | yes |
 | Loop refused on save; chain shown | yes |
@@ -192,7 +192,7 @@ v0.1 takes A. A source that belongs to a live page is shown a warning on save: "
    - [ ] Given a chain exists, when `/a` is requested, then the response is a single redirect to `/b`, not to `/c`.
    - [ ] Given a chain longer than 10 steps during the check, then the check stops and reports "too long to follow" and refuses the save.
 4. **F4 The 404 log:** Redirects → 404 log: a table sorted by hits; search; "Redirect this" (opens F1 pre-filled), "Ignore", "Delete"; bulk delete; bulk "Redirect to…".
-   - [ ] **Bulk redirect:** given ticked rows and one target and kind (301, 302, 307; 410 with no target), then each row becomes an exact rule through the F1 and F3 checks and leaves the log; a refused row (protected address, loop) stays and is listed with its reason; no row ticked or an empty target (not 410) saves nothing; the rule cap stops the rest.
+   - [ ] **Bulk redirect:** given ticked rows and one target and kind (301, 302, 307, 303, 308; 410 with no target), then each row becomes an exact rule through the F1 and F3 checks and leaves the log; a refused row (protected address, loop) stays and is listed with its reason; no row ticked or an empty target (not 410) saves nothing; the rule cap stops the rest.
    - [ ] Given a request to `/missing?x=secret` that answers 404, then one row exists for `/missing` (no query string), count 1, referrer host if there is a referrer, first and last seen now.
    - [ ] Given the same address again, then the same row has count 2 and a new last seen (one upsert, not a new row).
    - [ ] Given a referrer `https://example.org/some/page?id=7`, then only `example.org` is stored.
@@ -215,7 +215,7 @@ v0.1 takes A. A source that belongs to a live page is shown a warning on save: "
    - [ ] Given a file over 2 MB or not text, then it is refused with the reason before parsing.
    - [ ] Given an exported file, when imported on an empty site, then the rules are identical (round trip).
    - [ ] **JSON:** the export has a format choice (CSV default, JSON). The JSON file is `{"plugin":"performant-redirects","version":1,"rules":[{"source","target","kind","match"}]}` by id, with no counts or dates. Import takes either, told apart by a first character `{`, through the same check and batches. Invalid JSON, no `rules` list or a `version` other than 1 is refused with the reason; a bad rule is reported as `rule n`. `export --format=json` does the same in WP-CLI.
-   - [ ] **Import from Redirection:** when `{prefix}redirection_items` exists (checked only on the Tools tab or the command, never on a front-end request), the Tools tab shows an "Import from Redirection" box and `wp performant-redirects import --from=redirection [--dry-run] [--replace]` does the same. Rows are read by id in pages of 500; nothing in Redirection's tables is changed. Only enabled `url` actions with `url` match and code 301, 302, 307 or 410 import; `regex = 1` becomes a pattern rule through F13's check; any other row is reported "skipped: not supported (…)" and a bad one with its reason, labelled "Redirection id n". The rows go through the same check, duplicates, batches and caps as a CSV. A table with no importable row says "No redirects to import from Redirection."; with no table the command exits 1 with "Redirection's table was not found."
+   - [ ] **Import from Redirection:** when `{prefix}redirection_items` exists (checked only on the Tools tab or the command, never on a front-end request), the Tools tab shows an "Import from Redirection" box and `wp performant-redirects import --from=redirection [--dry-run] [--replace]` does the same. Rows are read by id in pages of 500; nothing in Redirection's tables is changed. Only enabled `url` actions with `url` match and code 301, 302, 307, 303, 308 or 410 import; `regex = 1` becomes a pattern rule through F13's check; any other row is reported "skipped: not supported (…)" and a bad one with its reason, labelled "Redirection id n". The rows go through the same check, duplicates, batches and caps as a CSV. A table with no importable row says "No redirects to import from Redirection."; with no table the command exits 1 with "Redirection's table was not found."
 7. **F7 Locked out or something is wrong:** `define( 'PERFORMANT_REDIRECTS_DISABLE', true );` in `wp-config.php`.
    - [ ] Given the constant is true, when any address with a rule is requested, then no rule runs and no log row is written; the Redirects screen shows "All rules are switched off by `wp-config.php`" and still lists, edits and deletes rules.
    - [ ] Given a rule list that makes the site unusable, then the owner can delete rules with `wp performant-redirects delete`, with the screen, or by deactivating the plugin (which keeps data), and a deactivated plugin redirects nothing.
