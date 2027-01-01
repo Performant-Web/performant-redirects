@@ -17,11 +17,12 @@ final class ImportSources {
 	/**
 	 * Importer classes by slug, in the order the Tools tab shows them.
 	 *
-	 * @return array<string, class-string<RedirectionImporter>>
+	 * @return array<string, class-string<RedirectionImporter|Wp301RedirectsImporter>>
 	 */
 	public static function all(): array {
 		return array(
-			'redirection' => RedirectionImporter::class,
+			'redirection'      => RedirectionImporter::class,
+			'wp-301-redirects' => Wp301RedirectsImporter::class,
 		);
 	}
 
@@ -29,7 +30,7 @@ final class ImportSources {
 	 * The importer for a slug, or null.
 	 *
 	 * @param string $slug The source's slug.
-	 * @return class-string<RedirectionImporter>|null
+	 * @return class-string<RedirectionImporter|Wp301RedirectsImporter>|null
 	 */
 	public static function get( string $slug ): ?string {
 		return self::all()[ $slug ] ?? null;
