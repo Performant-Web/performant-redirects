@@ -284,6 +284,13 @@ class CliTest extends WP_UnitTestCase {
 		$this->assertNotSame( '', $this->last_message( 'error' ) );
 	}
 
+	public function test_list_shows_a_pattern_rule_with_match_regex() {
+		$this->assertSame( 0, $this->run_cli( 'add', array( '/old/(.*)', '/new/$1' ), array( 'regex' => true ) ) );
+		$this->assertSame( 0, $this->run_cli( 'list', array(), array( 'format' => 'json' ) ) );
+		list( , $rows ) = WP_CLI::$tables[0];
+		$this->assertSame( 'regex', $rows[0]['match'] );
+	}
+
 	public function test_export_json_prints_the_document_and_import_reads_json_dry_run() {
 		RuleStore::add(
 			array(
