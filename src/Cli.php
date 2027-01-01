@@ -147,7 +147,7 @@ final class Cli {
 	 * : The CSV or JSON file. Not needed with --from.
 	 *
 	 * [--from=<plugin>]
-	 * : Read another plugin's rules instead of a file. Only "redirection" (read only).
+	 * : Read another plugin's rules instead of a file. One of the slugs in ImportSources (for now "redirection"), read only.
 	 *
 	 * [--dry-run]
 	 * : Report what would happen and save nothing.
@@ -162,8 +162,12 @@ final class Cli {
 		self::need_tables();
 		$replace = ! empty( $assoc_args['replace'] );
 		if ( isset( $assoc_args['from'] ) ) {
-			'redirection' === $assoc_args['from'] || WP_CLI::error( 'Only --from=redirection is supported.' );
-			$report = self::ok( RedirectionImporter::check( $replace ) );
+			$class = ImportSources::get( (string) $assoc_args['from'] );
+			if ( null === $class ) {
+				WP_CLI::error( ImportSources::unknown_message() );
+				return;
+			}
+			$report = self::ok( $class::check( $replace ) );
 		} else {
 			// A directory is readable, but file_get_contents() on it warns; only a regular file is read.
 			$csv = isset( $args[0] ) && is_file( $args[0] ) && is_readable( $args[0] ) ? (string) file_get_contents( $args[0] ) : null; // phpcs:ignore WordPress.WP.AlternativeFunctions

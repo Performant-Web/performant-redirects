@@ -27,6 +27,8 @@ final class ToolsTab {
 		}
 		add_action( 'admin_post_perfredir_export', array( self::class, 'handle_export' ) );
 		add_action( 'admin_post_perfredir_check', array( self::class, 'handle_check' ) );
+		add_action( 'admin_post_perfredir_check_source', array( self::class, 'handle_check_source' ) );
+		// Kept as an alias for one version.
 		add_action( 'admin_post_perfredir_check_redirection', array( self::class, 'handle_check_redirection' ) );
 		add_action( 'admin_enqueue_scripts', array( self::class, 'enqueue' ) );
 	}
@@ -81,36 +83,67 @@ final class ToolsTab {
 	}
 
 	/**
-	 * Without JS: check Redirection's rules, keep the report for the next load, save nothing.
+	 * Without JS: check another plugin's rules, keep the report for the next load, save nothing.
+	 */
+	public static function handle_check_source(): void {
+		self::guard();
+		$slug = isset( $_POST['source'] ) ? sanitize_key( wp_unslash( $_POST['source'] ) ) : ''; // phpcs:ignore WordPress.Security.NonceVerification.Missing -- Checked in guard().
+		self::check_source( $slug );
+	}
+
+	/**
+	 * The old action name: Redirection.
 	 */
 	public static function handle_check_redirection(): void {
 		self::guard();
-		$result = RedirectionImporter::check( ! empty( $_POST['replace'] ) ); // phpcs:ignore WordPress.Security.NonceVerification.Missing -- Checked in guard().
-		$report = is_wp_error( $result )
-			? array( 'error' => $result->get_error_message() )
-			: array(
-				'valid'       => count( $result['valid'] ),
-				'errors'      => $result['errors'],
-				'redirection' => true,
-			);
+		self::check_source( 'redirection' );
+	}
+
+	/**
+	 * Runs one source's check and keeps the report.
+	 *
+	 * @param string $slug The source's slug.
+	 */
+	private static function check_source( string $slug ): void {
+		$class = ImportSources::get( $slug );
+		if ( null === $class ) {
+			$report = array( 'error' => ImportSources::unknown_message() );
+		} else {
+			$result = $class::check( ! empty( $_POST['replace'] ) ); // phpcs:ignore WordPress.Security.NonceVerification.Missing -- Checked in guard().
+			$report = is_wp_error( $result )
+				? array( 'error' => $result->get_error_message() )
+				: array(
+					'valid'  => count( $result['valid'] ),
+					'errors' => $result['errors'],
+					'source' => $class::label(),
+				);
+		}
 		set_transient( 'perfredir_check_' . get_current_user_id(), $report, 300 );
 		RulesScreen::finish( null, array( 'tab' => 'tools' ) );
 	}
 
 	/**
-	 * The "Import from Redirection" box, only when its table exists.
+	 * One "Import from <label>" box for each source that is installed.
 	 */
-	private static function render_redirection_box(): void {
-		if ( ! RedirectionImporter::available() ) {
-			return;
+	private static function render_source_boxes(): void {
+		foreach ( ImportSources::all() as $slug => $class ) {
+			if ( ! $class::available() ) {
+				continue;
+			}
+			$label = $class::label();
+			/* translators: %s: the other plugin's name. */
+			echo '<h2>' . esc_html( sprintf( __( 'Import from %s', 'performant-redirects' ), $label ) ) . '</h2>';
+			/* translators: %s: the other plugin's name. */
+			$empty = sprintf( __( 'No redirects to import from %s.', 'performant-redirects' ), $label );
+			echo '<form class="perfredir-import-source" id="perfredir-import-' . esc_attr( $slug ) . '" data-source="' . esc_attr( $slug ) . '" data-empty="' . esc_attr( $empty ) . '" method="post" action="' . esc_url( admin_url( 'admin-post.php' ) ) . '"><input type="hidden" name="action" value="perfredir_check_source" /><input type="hidden" name="source" value="' . esc_attr( $slug ) . '" />';
+			wp_nonce_field( RulesScreen::NONCE, 'perfredir_nonce' );
+			/* translators: %s: the other plugin's name. */
+			echo '<p>' . esc_html( sprintf( __( "Reads the %s plugin's rules and changes nothing there. Nothing is saved until you import.", 'performant-redirects' ), $label ) ) . '</p>';
+			echo '<p><label><input type="checkbox" name="replace" value="1" /> ' . esc_html__( 'Replace rules with the same source', 'performant-redirects' ) . '</label></p>';
+			/* translators: %s: the other plugin's name. */
+			submit_button( sprintf( __( "Check %s's rules", 'performant-redirects' ), $label ), 'secondary', 'submit', false );
+			echo '</form>';
 		}
-		echo '<h2>' . esc_html__( 'Import from Redirection', 'performant-redirects' ) . '</h2>';
-		echo '<form id="perfredir-import-redirection" method="post" action="' . esc_url( admin_url( 'admin-post.php' ) ) . '"><input type="hidden" name="action" value="perfredir_check_redirection" />';
-		wp_nonce_field( RulesScreen::NONCE, 'perfredir_nonce' );
-		echo '<p>' . esc_html__( "Reads the Redirection plugin's rules and changes nothing there. Nothing is saved until you import.", 'performant-redirects' ) . '</p>';
-		echo '<p><label><input type="checkbox" name="replace" value="1" /> ' . esc_html__( 'Replace rules with the same source', 'performant-redirects' ) . '</label></p>';
-		submit_button( __( "Check Redirection's rules", 'performant-redirects' ), 'secondary', 'submit', false );
-		echo '</form>';
 	}
 
 	/**
@@ -158,15 +191,14 @@ final class ToolsTab {
 				'nonce' => wp_create_nonce( 'wp_rest' ),
 				'text'  => array(
 					/* translators: 1: rows done, 2: rows in all. */
-					'progress'      => __( 'Imported %1$s of %2$s', 'performant-redirects' ),
+					'progress'     => __( 'Imported %1$s of %2$s', 'performant-redirects' ),
 					/* translators: 1: imported, 2: skipped. */
-					'done'          => __( 'Done. Imported: %1$s. Skipped: %2$s.', 'performant-redirects' ),
-					'cancelButton'  => __( 'Cancel', 'performant-redirects' ),
-					'cancel'        => __( 'Import cancelled.', 'performant-redirects' ),
-					'failed'        => __( 'The import stopped. Check the file again.', 'performant-redirects' ),
-					'noRedirection' => __( 'No redirects to import from Redirection.', 'performant-redirects' ),
-					'line'          => __( 'Line', 'performant-redirects' ),
-					'reason'        => __( 'Reason', 'performant-redirects' ),
+					'done'         => __( 'Done. Imported: %1$s. Skipped: %2$s.', 'performant-redirects' ),
+					'cancelButton' => __( 'Cancel', 'performant-redirects' ),
+					'cancel'       => __( 'Import cancelled.', 'performant-redirects' ),
+					'failed'       => __( 'The import stopped. Check the file again.', 'performant-redirects' ),
+					'line'         => __( 'Line', 'performant-redirects' ),
+					'reason'       => __( 'Reason', 'performant-redirects' ),
 				),
 			)
 		);
@@ -188,7 +220,7 @@ final class ToolsTab {
 		echo '<p><label><input type="checkbox" name="replace" value="1" /> ' . esc_html__( 'Replace rules with the same source', 'performant-redirects' ) . '</label></p>';
 		submit_button( __( 'Check file', 'performant-redirects' ), 'secondary', 'submit', false );
 		echo '</form>';
-		self::render_redirection_box();
+		self::render_source_boxes();
 		echo '<div id="perfredir-report" aria-live="polite">';
 		self::render_report();
 		echo '</div><p class="description">' . wp_kses( __( 'The import button needs JavaScript. Without it, use <code>wp performant-redirects import</code>.', 'performant-redirects' ), array( 'code' => array() ) ) . '</p>';
@@ -208,8 +240,9 @@ final class ToolsTab {
 			echo '<div class="notice notice-error inline"><p>' . esc_html( $report['error'] ) . '</p></div>';
 			return;
 		}
-		if ( ! empty( $report['redirection'] ) && 0 === (int) $report['valid'] ) {
-			echo '<p>' . esc_html__( 'No redirects to import from Redirection.', 'performant-redirects' ) . '</p>';
+		if ( ! empty( $report['source'] ) && 0 === (int) $report['valid'] ) {
+			/* translators: %s: the other plugin's name. */
+			echo '<p>' . esc_html( sprintf( __( 'No redirects to import from %s.', 'performant-redirects' ), $report['source'] ) ) . '</p>';
 		} else {
 			/* translators: %s: number of rows. */
 			echo '<p>' . esc_html( sprintf( _n( '%s row can be imported.', '%s rows can be imported.', (int) $report['valid'], 'performant-redirects' ), number_format_i18n( (int) $report['valid'] ) ) ) . '</p>';

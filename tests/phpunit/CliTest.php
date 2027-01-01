@@ -326,4 +326,9 @@ class CliTest extends WP_UnitTestCase {
 			$wpdb->query( "DROP TABLE IF EXISTS {$table}" );
 		}
 	}
+
+	public function test_import_from_an_unknown_source_names_the_valid_slugs() {
+		$this->assertSame( 1, $this->run_cli( 'import', array(), array( 'from' => 'nope', 'dry-run' => true ) ) );
+		$this->assertSame( 'Unknown source. Use one of: redirection.', $this->last_message( 'error' ) );
+	}
 }
