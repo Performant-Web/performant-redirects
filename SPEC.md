@@ -119,7 +119,7 @@ All of it free. The free tier does the basic job completely.
 
 | Capability | In v0.1 |
 | --- | --- |
-| Redirect one address to another with 301, 302, 307; "gone" with 410 | yes |
+| Redirect one address to another with 301, 302, 307 (303 and 308 from v0.3); "gone" with 410 | yes |
 | Exact match, case-insensitive, trailing slash ignored, percent-encoded and Unicode paths equal | yes |
 | Wildcard match: a source ending in `*`, with `*` in the target standing for the matched remainder | yes |
 | Loop refused on save; chain shown | yes |
@@ -192,7 +192,7 @@ v0.1 takes A. A source that belongs to a live page is shown a warning on save: "
    - [ ] Given a chain exists, when `/a` is requested, then the response is a single redirect to `/b`, not to `/c`.
    - [ ] Given a chain longer than 10 steps during the check, then the check stops and reports "too long to follow" and refuses the save.
 4. **F4 The 404 log:** Redirects → 404 log: a table sorted by hits; search; "Redirect this" (opens F1 pre-filled), "Ignore", "Delete"; bulk delete; bulk "Redirect to…".
-   - [ ] **Bulk redirect:** given ticked rows and one target and kind (301, 302, 307; 410 with no target), then each row becomes an exact rule through the F1 and F3 checks and leaves the log; a refused row (protected address, loop) stays and is listed with its reason; no row ticked or an empty target (not 410) saves nothing; the rule cap stops the rest.
+   - [ ] **Bulk redirect:** given ticked rows and one target and kind (any kind F1 offers: 301, 302, 303, 307, 308; 410 with no target), then each row becomes an exact rule through the F1 and F3 checks and leaves the log; a refused row (protected address, loop) stays and is listed with its reason; no row ticked or an empty target (not 410) saves nothing; the rule cap stops the rest.
    - [ ] Given a request to `/missing?x=secret` that answers 404, then one row exists for `/missing` (no query string), count 1, referrer host if there is a referrer, first and last seen now.
    - [ ] Given the same address again, then the same row has count 2 and a new last seen (one upsert, not a new row).
    - [ ] Given a referrer `https://example.org/some/page?id=7`, then only `example.org` is stored.

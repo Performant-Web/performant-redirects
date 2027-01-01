@@ -271,6 +271,16 @@ class LogScreenTest extends WP_UnitTestCase {
 		$this->assertSame( 'Choose at least one address.', $none['message'] );
 	}
 
+	public function test_bulk_redirect_with_kind_308_saves_exact_308_rules() {
+		$this->seed( 2 );
+		$notice = $this->bulk( array( '/missing-1', '/missing-2' ), '/new', 308 );
+		$this->assertSame( 'success', $notice['type'] );
+		$this->assertSame( 0, LogPruner::remaining() );
+		$rule = \Performant\Redirects\RuleStore::find( array( \Performant\Redirects\Matcher::key( 'exact', '/missing-2' ) ) );
+		$this->assertNotEmpty( $rule );
+		$this->assertSame( 308, (int) $rule[0]['kind'] );
+	}
+
 	public function test_bulk_410_needs_no_target() {
 		$this->seed( 1 );
 		$this->assertSame( 'success', $this->bulk( array( '/missing-1' ), '', 410 )['type'] );
