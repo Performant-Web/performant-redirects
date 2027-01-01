@@ -19,6 +19,8 @@ const REST: string[] = [
 	'/performant-redirects/v1/log/(?P<id>\\d+)/ignore',
 	'/performant-redirects/v1/rules/hits/reset',
 	'/performant-redirects/v1/import/check',
+	'/performant-redirects/v1/import/source/(?P<source>[a-z0-9-]+)',
+	'/performant-redirects/v1/import/redirection',
 	'/performant-redirects/v1/import',
 	'/performant-redirects/v1/import/(?P<token>[A-Za-z0-9]+)',
 	'/performant-redirects/v1/export',
@@ -26,9 +28,12 @@ const REST: string[] = [
 const AJAX: string[] = [];
 const ADMIN_POST: string[] = [
 	'admin_post_perfredir_check',
+	'admin_post_perfredir_check_redirection',
+	'admin_post_perfredir_check_source',
 	'admin_post_perfredir_dismiss_skipped',
 	'admin_post_perfredir_export',
 	'admin_post_perfredir_log_clear',
+	'admin_post_perfredir_log_export',
 	'admin_post_perfredir_save_rule',
 	'admin_post_perfredir_save_settings',
 ];
