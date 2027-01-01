@@ -327,8 +327,24 @@ class CliTest extends WP_UnitTestCase {
 		}
 	}
 
+	public function test_import_from_wp_301_redirects_dry_run_reports_and_saves_nothing() {
+		global $wpdb;
+		$table = $wpdb->prefix . 'redirects';
+		$wpdb->query( "DROP TABLE IF EXISTS {$table}" );
+		$this->assertSame( 1, $this->run_cli( 'import', array(), array( 'from' => 'wp-301-redirects', 'dry-run' => true ) ) );
+		$this->assertSame( "WP 301 Redirects's redirects were not found.", $this->last_message( 'error' ) );
+		$wpdb->query( "CREATE TABLE {$table} ( id mediumint(9) NOT NULL AUTO_INCREMENT, url_from VARCHAR(1024) NOT NULL DEFAULT '', url_to VARCHAR(1024) NOT NULL DEFAULT '', status VARCHAR(12) NOT NULL DEFAULT '301', type VARCHAR(12) NOT NULL DEFAULT 'url', count mediumint(9) NOT NULL DEFAULT 0, UNIQUE KEY id (id) )" );
+		try {
+			$wpdb->insert( $table, array( 'url_from' => '/old', 'url_to' => '/new' ) );
+			$this->assertSame( 0, $this->run_cli( 'import', array(), array( 'from' => 'wp-301-redirects', 'dry-run' => true ) ) );
+			$this->assertSame( 0, RuleStore::count() );
+		} finally {
+			$wpdb->query( "DROP TABLE IF EXISTS {$table}" );
+		}
+	}
+
 	public function test_import_from_an_unknown_source_names_the_valid_slugs() {
 		$this->assertSame( 1, $this->run_cli( 'import', array(), array( 'from' => 'nope', 'dry-run' => true ) ) );
-		$this->assertSame( 'Unknown source. Use one of: redirection.', $this->last_message( 'error' ) );
+		$this->assertSame( 'Unknown source. Use one of: redirection, wp-301-redirects.', $this->last_message( 'error' ) );
 	}
 }
