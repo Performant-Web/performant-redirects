@@ -147,7 +147,7 @@ final class Cli {
 	 * : The CSV or JSON file. Not needed with --from.
 	 *
 	 * [--from=<plugin>]
-	 * : Read another plugin's rules instead of a file. One of the slugs in ImportSources ("redirection", "wp-301-redirects" or "simple-301-redirects"), read only.
+	 * : Read another plugin's rules instead of a file. One of the slugs in ImportSources ("redirection", "wp-301-redirects", "simple-301-redirects" or "safe-redirect-manager"), read only.
 	 *
 	 * [--dry-run]
 	 * : Report what would happen and save nothing.

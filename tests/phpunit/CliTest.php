@@ -353,8 +353,20 @@ class CliTest extends WP_UnitTestCase {
 		$this->assertSame( array( '/old' => '/new' ), get_option( '301_redirects' ) );
 	}
 
+	public function test_import_from_safe_redirect_manager_dry_run_reports_and_saves_nothing() {
+		$this->assertSame( 1, $this->run_cli( 'import', array(), array( 'from' => 'safe-redirect-manager', 'dry-run' => true ) ) );
+		$this->assertSame( "Safe Redirect Manager's redirects were not found.", $this->last_message( 'error' ) );
+		$id = self::factory()->post->create( array( 'post_type' => 'redirect_rule', 'post_status' => 'publish' ) );
+		update_post_meta( $id, '_redirect_rule_from', '/old' );
+		update_post_meta( $id, '_redirect_rule_to', '/new' );
+		update_post_meta( $id, '_redirect_rule_status_code', 301 );
+		$this->assertSame( 0, $this->run_cli( 'import', array(), array( 'from' => 'safe-redirect-manager', 'dry-run' => true ) ) );
+		$this->assertSame( 0, RuleStore::count() );
+		$this->assertSame( '/old', get_post_meta( $id, '_redirect_rule_from', true ) );
+	}
+
 	public function test_import_from_an_unknown_source_names_the_valid_slugs() {
 		$this->assertSame( 1, $this->run_cli( 'import', array(), array( 'from' => 'nope', 'dry-run' => true ) ) );
-		$this->assertSame( 'Unknown source. Use one of: redirection, wp-301-redirects, simple-301-redirects.', $this->last_message( 'error' ) );
+		$this->assertSame( 'Unknown source. Use one of: redirection, wp-301-redirects, simple-301-redirects, safe-redirect-manager.', $this->last_message( 'error' ) );
 	}
 }
