@@ -32,6 +32,24 @@ final class RedirectionImporter {
 	}
 
 	/**
+	 * The plugin's name, for the Tools tab and messages.
+	 *
+	 * @return string
+	 */
+	public static function label(): string {
+		return __( 'Redirection', 'performant-redirects' );
+	}
+
+	/**
+	 * What to say when the plugin's table is not there.
+	 *
+	 * @return string
+	 */
+	public static function missing_message(): string {
+		return __( "Redirection's table was not found.", 'performant-redirects' );
+	}
+
+	/**
 	 * Whether the table exists. Called only when the owner opens the Tools tab or runs the import.
 	 *
 	 * @return bool
@@ -51,7 +69,7 @@ final class RedirectionImporter {
 	 */
 	public static function check( bool $replace = false ) {
 		if ( ! self::available() ) {
-			return new WP_Error( 'perfredir_redirection_missing', __( "Redirection's table was not found.", 'performant-redirects' ) );
+			return new WP_Error( 'perfredir_redirection_missing', self::missing_message() );
 		}
 
 		return CsvPorter::check_records( self::records(), $replace );

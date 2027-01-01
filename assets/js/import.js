@@ -167,8 +167,13 @@
 	}
 
 	listen( form, '/check' );
-	const other = document.getElementById( 'perfredir-import-redirection' );
-	if ( other ) {
-		listen( other, '/redirection', t.noRedirection );
-	}
+	document
+		.querySelectorAll( 'form.perfredir-import-source' )
+		.forEach( ( other ) =>
+			listen(
+				other,
+				'/source/' + other.dataset.source,
+				other.dataset.empty
+			)
+		);
 } )();

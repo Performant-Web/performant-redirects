@@ -8,6 +8,8 @@
 // Test code: raw superglobals and direct queries are the point.
 // phpcs:disable WordPress.Security, WordPress.NamingConventions.PrefixAllGlobals, WordPress.DB, WordPress.Arrays.ArrayDeclarationSpacing
 
+// phpcs:disable WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+
 namespace Performant\Redirects\Tests;
 
 use Performant\Redirects\Lifecycle;
@@ -371,5 +373,46 @@ class ToolsAndSettingsTest extends WP_UnitTestCase {
 		}
 		$this->assertSame( 1, json_decode( $out, true )['version'] );
 		$this->assertStringContainsString( '"/old"', $out );
+	}
+
+	public function test_the_redirection_box_shows_only_with_its_table_and_the_old_action_works(): void {
+		global $wpdb;
+		remove_filter( 'query', array( $this, '_create_temporary_tables' ) );
+		remove_filter( 'query', array( $this, '_drop_temporary_tables' ) );
+		$table = $wpdb->prefix . 'redirection_items';
+		$wpdb->query( "DROP TABLE IF EXISTS {$table}" );
+		ob_start();
+		ToolsTab::render();
+		$this->assertStringNotContainsString( 'Import from Redirection', (string) ob_get_clean() );
+
+		$wpdb->query( "CREATE TABLE {$table} ( id int unsigned NOT NULL AUTO_INCREMENT, url mediumtext NOT NULL, regex tinyint NOT NULL DEFAULT 0, status varchar(20) NOT NULL DEFAULT 'enabled', action_type varchar(20) NOT NULL DEFAULT 'url', action_code int unsigned NOT NULL DEFAULT 301, action_data mediumtext, match_type varchar(20) NOT NULL DEFAULT 'url', PRIMARY KEY (id) )" );
+		try {
+			$wpdb->insert( $table, array( 'url' => '/old', 'action_data' => '/new' ) );
+			ob_start();
+			ToolsTab::render();
+			$html = (string) ob_get_clean();
+			$this->assertStringContainsString( 'Import from Redirection', $html );
+			$this->assertStringContainsString( 'value="perfredir_check_source"', $html );
+
+			$_POST['perfredir_nonce']    = wp_create_nonce( RulesScreen::NONCE );
+			$_REQUEST['perfredir_nonce'] = $_POST['perfredir_nonce'];
+			add_filter(
+				'wp_redirect',
+				static function () {
+					throw new \RuntimeException( 'redirected' );
+				}
+			);
+			try {
+				ToolsTab::handle_check_redirection();
+				$this->fail( 'Expected the redirect after the check.' );
+			} catch ( \RuntimeException $e ) {
+				$this->assertSame( 'redirected', $e->getMessage() );
+			}
+			$report = get_transient( 'perfredir_check_' . get_current_user_id() );
+			$this->assertSame( 1, $report['valid'] );
+			$this->assertSame( 0, RuleStore::count() );
+		} finally {
+			$wpdb->query( "DROP TABLE IF EXISTS {$table}" );
+		}
 	}
 }

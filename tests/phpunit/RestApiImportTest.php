@@ -8,6 +8,8 @@
 // Test code: compact request arrays, the WordPress REST globals and the kill-switch constant are the point.
 // phpcs:disable WordPress.Arrays.ArrayDeclarationSpacing.AssociativeArrayFound, WordPress.NamingConventions.PrefixAllGlobals
 
+// phpcs:disable WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+
 namespace Performant\Redirects\Tests;
 
 use Performant\Redirects\Lifecycle;
@@ -160,5 +162,32 @@ class RestApiImportTest extends WP_UnitTestCase {
 		$this->assertSame( 400, $this->call( 'POST', '/import', array( 'token' => array( 'x' ) ) )->get_status() );
 		$this->assertSame( 404, $this->call( 'POST', '/import', array( 'token' => '<script>' ) )->get_status() );
 		$this->assertSame( 0, $this->rules_count() );
+	}
+
+	public function test_source_route_and_the_old_route_give_the_same_report(): void {
+		global $wpdb;
+		$table = $wpdb->prefix . 'redirection_items';
+		$wpdb->query( "DROP TABLE IF EXISTS {$table}" );
+		$this->assertSame( 404, $this->call( 'POST', '/import/source/redirection' )->get_status() );
+		$wpdb->query( "CREATE TABLE {$table} ( id int unsigned NOT NULL AUTO_INCREMENT, url mediumtext NOT NULL, regex tinyint NOT NULL DEFAULT 0, status varchar(20) NOT NULL DEFAULT 'enabled', action_type varchar(20) NOT NULL DEFAULT 'url', action_code int unsigned NOT NULL DEFAULT 301, action_data mediumtext, match_type varchar(20) NOT NULL DEFAULT 'url', PRIMARY KEY (id) )" );
+		try {
+			$wpdb->insert( $table, array( 'url' => '/old', 'action_data' => '/new' ) );
+			$new = $this->call( 'POST', '/import/source/redirection' );
+			$old = $this->call( 'POST', '/import/redirection' );
+			$this->assertSame( 200, $new->get_status() );
+			$this->assertSame( 1, $new->get_data()['valid_count'] );
+			$this->assertSame( $old->get_data()['valid_count'], $new->get_data()['valid_count'] );
+			$this->assertSame( $old->get_data()['errors'], $new->get_data()['errors'] );
+		} finally {
+			$wpdb->query( "DROP TABLE IF EXISTS {$table}" );
+		}
+	}
+
+	public function test_an_unknown_source_is_400_and_an_editor_gets_403(): void {
+		$response = $this->call( 'POST', '/import/source/nope' );
+		$this->assertSame( 400, $response->get_status() );
+		$this->assertSame( 'perfredir_unknown_source', $response->get_data()['code'] );
+		wp_set_current_user( self::factory()->user->create( array( 'role' => 'editor' ) ) );
+		$this->assertSame( 403, $this->call( 'POST', '/import/source/redirection' )->get_status() );
 	}
 }

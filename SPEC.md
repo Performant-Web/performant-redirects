@@ -294,6 +294,7 @@ v0.1 takes A. A source that belongs to a live page is shown a warning on save: "
   9. `LogPruner`: retention and "Clear log" as batched jobs (CORE C5).
   10. `CsvPorter`: export, import check, batched import. `JsonReader` turns a JSON rules file into the rows the check judges and writes the JSON export.
   10a. `RedirectionImporter`: reads Redirection's rules table into the F6 check, read only.
+  10b. `ImportSources`: the one list of plugins we import from (slug → importer class; each has `available()`, `check()`, `label()`, `missing_message()`). The command, the Tools tab and the REST route read it; a new importer is one class and one line.
   11. `RulesScreen`: list table, add and edit form, settings, Tools tab (CORE C3). The Rules tab's list table is `RulesTable` (a `WP_List_Table`, so the screen file stays under 300 lines). The Tools tab is `ToolsTab` and the Settings tab is `SettingsTab`, for the same reason.
   12. `LogScreen`: the 404 table and its actions. The 404 log tab is `LogScreen`, its list table `LogTable`.
   13. `RestApi`: the routes (CORE C4). The log routes live in `RestApiLog`, the hit-reset route in `RestApiHits` and the import and export routes in `RestApiImport`, registered by `RestApi` (the file stays under 300 lines).
@@ -317,7 +318,7 @@ v0.1 takes A. A source that belongs to a live page is shown a warning on save: "
 | "Clear log" job | scheduled single steps (`perfredir_clear_log`), in batches of 500 | only while a clear is running | yes |
 
   Autoloaded data added: none (STANDARDS §4.3).
-- **REST** (`performant-redirects/v1`; all `manage_options` and a REST nonce): `GET/POST /rules`, `PUT/DELETE /rules/{id}`, `POST /rules/{id}/flatten` (point a chain to its end), `GET /log`, `DELETE /log` and `DELETE /log/{id}`, `POST /log/{id}/ignore`, `POST /import/check`, `POST /import` (the next 500 checked rows, by token; repeat until `next_offset` is null), `DELETE /import/{token}` (cancel), `GET /export`. Responses use CORE C4's error shape.
+- **REST** (`performant-redirects/v1`; all `manage_options` and a REST nonce): `GET/POST /rules`, `PUT/DELETE /rules/{id}`, `POST /rules/{id}/flatten` (point a chain to its end), `GET /log`, `DELETE /log` and `DELETE /log/{id}`, `POST /log/{id}/ignore`, `POST /import/check`, `POST /import/source/{source}` (check another plugin's rules, read only; unknown source 400, not installed 404; `POST /import/redirection` is the same for Redirection), `POST /import` (the next 500 checked rows, by token; repeat until `next_offset` is null), `DELETE /import/{token}` (cancel), `GET /export`. Responses use CORE C4's error shape.
 - **Developer hooks:** filter `perfredir_is_protected_path( bool $protected, string $path )`; filter `perfredir_log_enabled( bool )`; filter `perfredir_ignore_path( bool, string $path )`; action `perfredir_rule_matched( array $rule, string $path )` (no personal data passed).
 - **Admin UI:** one submenu under Tools, "Redirects", with tabs Rules, 404 log, Tools (import, export), Settings. Native list tables (50 per page). Empty states: Rules ("No redirects yet. Add one, or import a CSV."), log (F4). Error states show the cause and fix. A short note names the page-cache limit (§11).
 - **Component → flows map** (QUALITY.md §8, item 6):
