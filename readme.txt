@@ -64,6 +64,7 @@ A refused rule or a missing id exits with status 1.
 * Rules can be imported from the Redirection plugin (Tools tab, or `import --from=redirection`), read only, through the same check as a CSV, including 303 and 308 redirects. Rows with unsupported codes, actions or match types are listed as skipped.
 * Rules can also be imported from WP 301 Redirects (Tools tab, or `import --from=wp-301-redirects`), read only, through the same check. Disabled rules and rules that point to a post are listed as skipped.
 * Rules can also be imported from Simple 301 Redirects (Tools tab, or `import --from=simple-301-redirects`), read only, through the same check. Wildcards that only work while its wildcard switch is on, and patterns we cannot state exactly, are listed as skipped.
+* Rules can also be imported from Safe Redirect Manager (Tools tab, or `import --from=safe-redirect-manager`), read only, through the same check. Published rules with a code we offer import; drafts, rules without a code and sources we cannot state exactly are listed as skipped.
 * CSV export and import and `wp performant-redirects add --regex` handle regular-expression redirects (`regex` in the match column).
 * The Rules screen can add and edit regular-expression redirects (a Match choice), tags them "Pattern" in the list, and shows why a pattern was refused.
 * The rules table gets an index on the match type and the ID, so the list of pattern rules is read through an index. The upgrade keeps every rule.
