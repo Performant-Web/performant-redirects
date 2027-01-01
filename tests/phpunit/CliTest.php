@@ -343,8 +343,18 @@ class CliTest extends WP_UnitTestCase {
 		}
 	}
 
+	public function test_import_from_simple_301_redirects_dry_run_reports_and_saves_nothing() {
+		delete_option( '301_redirects' );
+		$this->assertSame( 1, $this->run_cli( 'import', array(), array( 'from' => 'simple-301-redirects', 'dry-run' => true ) ) );
+		$this->assertSame( "Simple 301 Redirects's redirects were not found.", $this->last_message( 'error' ) );
+		update_option( '301_redirects', array( '/old' => '/new' ) );
+		$this->assertSame( 0, $this->run_cli( 'import', array(), array( 'from' => 'simple-301-redirects', 'dry-run' => true ) ) );
+		$this->assertSame( 0, RuleStore::count() );
+		$this->assertSame( array( '/old' => '/new' ), get_option( '301_redirects' ) );
+	}
+
 	public function test_import_from_an_unknown_source_names_the_valid_slugs() {
 		$this->assertSame( 1, $this->run_cli( 'import', array(), array( 'from' => 'nope', 'dry-run' => true ) ) );
-		$this->assertSame( 'Unknown source. Use one of: redirection, wp-301-redirects.', $this->last_message( 'error' ) );
+		$this->assertSame( 'Unknown source. Use one of: redirection, wp-301-redirects, simple-301-redirects.', $this->last_message( 'error' ) );
 	}
 }
