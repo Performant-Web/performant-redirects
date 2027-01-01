@@ -42,7 +42,7 @@ Link to `/wp-admin/tools.php?page=performant-redirects&add_source=/old&add_targe
 == WP-CLI ==
 
 * `wp performant-redirects list [--format=<table|csv|json|count>] [--search=<text>]`
-* `wp performant-redirects add <source> [<target>] [--kind=<301|302|303|307|308|410>]`
+* `wp performant-redirects add <source> [<target>] [--kind=<301|302|303|307|308|410>] [--regex]`
 * `wp performant-redirects delete <id>... | --all [--yes]`
 * `wp performant-redirects import <file> [--dry-run] [--replace]`
 * `wp performant-redirects export [<file>]`
