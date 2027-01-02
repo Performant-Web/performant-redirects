@@ -27,6 +27,23 @@ const screenshots = process.argv.some( ( arg ) => arg.includes( '@screenshots' )
 // The sandbox stays on either way.
 const channel = process.env.PERFCRON_BROWSER_CHANNEL ?? 'chrome';
 
+// The baselines are made on the released WordPress in the most-common dev image. The nightly's
+// "newest" setup runs WordPress trunk (7.3-alpha, beta or RC), whose admin screens are drawn
+// differently, so its pixels never match (issue #206). On a pre-release the screens still load and
+// the specs still run; only the pixel comparison is left out.
+function wordPressIsPrerelease(): boolean {
+	const root = process.env.PERFREDIR_WP_ROOT;
+	if ( ! root ) {
+		return false;
+	}
+	try {
+		const version = /\$wp_version\s*=\s*'([^']+)'/.exec( fs.readFileSync( path.join( root, 'wp-includes/version.php' ), 'utf8' ) )?.[ 1 ] ?? '';
+		return /-(alpha|beta|RC)/i.test( version );
+	} catch {
+		return false;
+	}
+}
+
 export default defineConfig( {
 	testDir: './tests/e2e',
 	outputDir: path.join( process.env.WP_ARTIFACTS_PATH, 'test-results' ),
@@ -40,8 +57,9 @@ export default defineConfig( {
 	timeout: 100_000,
 	globalSetup: './tests/e2e/global-setup.ts',
 	// Screenshot baselines are made in the dev image and compared only there. The
-	// factory's wp-stack has another browser and other fonts, so they can never match.
-	ignoreSnapshots: !! process.env.WP_STACK_DIR,
+	// factory's wp-stack has another browser and other fonts, so they can never match;
+	// nor does WordPress trunk (see wordPressIsPrerelease).
+	ignoreSnapshots: !! process.env.WP_STACK_DIR || wordPressIsPrerelease(),
 	use: {
 		baseURL,
 		headless: true,
