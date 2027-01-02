@@ -421,4 +421,19 @@ class RequestHandlerTest extends WP_UnitTestCase {
 		$this->assertSame( array(), $this->sent );
 		$this->assertSame( array(), $warnings );
 	}
+
+	/**
+	 * The two examples in readme.txt's permalink FAQ, saved as a site owner would save them.
+	 */
+	public function test_the_readme_day_and_name_example_redirects_an_old_permalink() {
+		$this->pattern( '/(\d{4})/(\d{2})/(\d{2})/([^/]+)', '/$4' );
+		$this->visit( '/2020/05/17/hello-world' );
+		$this->assertSame( array( array( 301, home_url( '/hello-world' ) ) ), $this->sent );
+	}
+
+	public function test_the_readme_month_and_name_example_redirects_an_old_permalink() {
+		$this->pattern( '/(\d{4})/(\d{2})/([^/]+)', '/$3' );
+		$this->visit( '/2020/05/hello-world' );
+		$this->assertSame( array( array( 301, home_url( '/hello-world' ) ) ), $this->sent );
+	}
 }
