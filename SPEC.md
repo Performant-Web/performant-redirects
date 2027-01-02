@@ -81,7 +81,7 @@ Public facts, WordPress.org plugin API, checked 2026-12-25. Installs are buckete
 | Write rules to `.htaccess`; export Nginx rewrite rules | not doing: no server files | §6.10, §7 |
 | Bulk redirect of logged 404s | v0.3: tick rows, "Redirect to…" one target; each rule still passes the loop and chain checks | F4, §6.3, §6.4 |
 | Migrate old permalinks by pattern (many rules at once) | later: a v0.2 candidate beside F12 | F12 |
-| Permissions per user for the screen | later: not in §7; the owner keeps the delete path in any case | §6.5 |
+| Permissions per user for the screen | not doing (Mike, 2027-01-01): `manage_options` on every screen, route and action; add a `perfredir_capability` filter only if users ask | §6.5 |
 
 A compatibility claim in the readme (Search Regex, which bulk-edits redirects) is not a feature of the build and has no row.
 
