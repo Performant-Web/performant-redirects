@@ -117,11 +117,11 @@ class LargeRuleListTest extends WP_UnitTestCase {
 		fwrite( STDERR, sprintf( "\nperfredir lookup ms: %.3f\n", $times[25] ) );
 	}
 
-	public function test_100_patterns_at_the_backtrack_limit_time_is_recorded() {
+	public function test_100_patterns_at_the_match_limit_time_is_recorded() {
 		for ( $i = 1; $i <= 100; $i++ ) {
 			RuleStore::add(
 				array(
-					'source' => '/(a|aa)*' . $i . 'b',
+					'source' => '/(a|aa)*b[0-9]{' . $i . '}',
 					'target' => '/n',
 					'kind'   => 301,
 					'match'  => 'regex',
@@ -129,7 +129,7 @@ class LargeRuleListTest extends WP_UnitTestCase {
 			);
 		}
 		$start = microtime( true );
-		$this->visit( '/' . str_repeat( 'a', 3000 ) );
+		$this->visit( '/' . str_repeat( 'a', 3000 ) . 'b' );
 		// phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fwrite -- Test output, not a file.
 		fwrite( STDERR, sprintf( "\nperfredir 100 patterns 404 ms: %.3f\n", ( microtime( true ) - $start ) * 1000 ) );
 		$this->assertTrue( true );

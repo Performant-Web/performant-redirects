@@ -405,4 +405,20 @@ class RequestHandlerTest extends WP_UnitTestCase {
 		$this->visit( '/wp-login.php' );
 		$this->assertSame( array(), $this->sent );
 	}
+
+	public function test_a_catastrophic_pattern_ends_in_the_404_without_a_php_warning() {
+		$this->pattern( '/(a|aa)*b', '/new' );
+		$warnings = array();
+		// phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_set_error_handler -- Records any notice the match writes.
+		set_error_handler(
+			static function ( $no, $text ) use ( &$warnings ) {
+				$warnings[] = $text;
+				return true;
+			}
+		);
+		$this->visit( '/' . str_repeat( 'a', 5000 ) . 'bx' );
+		restore_error_handler();
+		$this->assertSame( array(), $this->sent );
+		$this->assertSame( array(), $warnings );
+	}
 }

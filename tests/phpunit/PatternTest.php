@@ -116,13 +116,19 @@ class PatternTest extends WP_UnitTestCase {
 		$this->assertSame( 'b', $hit['captures'][1] );
 	}
 
-	public function test_a_pattern_at_the_backtrack_limit_is_no_match_and_the_limit_is_restored() {
-		$old  = ini_get( 'pcre.backtrack_limit' );
-		$rows = array( $this->row( 1, '/(a|aa)*b' ), $this->row( 2, '/(a|aa){1,100}c' ) );
-		$path = '/' . str_repeat( 'a', 5000 ) . 'c';
+	public function test_a_pattern_at_the_match_limit_is_no_match_and_no_php_setting_changes() {
+		$old = ini_get( 'pcre.backtrack_limit' );
+		// A 'b' in the path keeps PCRE from failing early, so the alternation backtracks to the limit.
+		$rows = array( $this->row( 41, '/(a|aa)*b' ), $this->row( 42, '/(a+)bx' ) );
+		$path = '/' . str_repeat( 'a', 5000 ) . 'bx';
 		$hit  = Pattern::first_match( $rows, $path );
-		$this->assertTrue( null === $hit || 2 === $hit['rule']['id'] );
-		$this->assertNull( Pattern::first_match( array( $this->row( 1, '/(a|aa)*b' ) ), $path ) );
+		$this->assertSame( 42, $hit['rule']['id'], 'The rule over the limit is skipped; the next one still runs.' );
+		$this->assertSame( PREG_BACKTRACK_LIMIT_ERROR, Pattern::skipped()[41] ?? null );
+		$this->assertNull( Pattern::first_match( array( $this->row( 41, '/(a|aa)*b' ) ), $path ) );
 		$this->assertSame( $old, ini_get( 'pcre.backtrack_limit' ) );
+	}
+
+	public function test_the_match_limit_verb_leads_the_wrapped_pattern() {
+		$this->assertSame( '#(*LIMIT_MATCH=10000)^(?:/a)$#iu', Pattern::bounded( '/a' ) );
 	}
 }

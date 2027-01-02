@@ -26,9 +26,16 @@ final class Pattern {
 	public const MAX_REPEAT = 100;
 
 	/**
-	 * The PCRE backtrack limit while pattern rules run on a request.
+	 * The most match steps one pattern may take on a request, set by `(*LIMIT_MATCH)`.
 	 */
-	public const BACKTRACK_LIMIT = 10000;
+	public const MATCH_LIMIT = 10000;
+
+	/**
+	 * Pattern rules skipped on this request because matching failed: id => PCRE error.
+	 *
+	 * @var array<int, int>
+	 */
+	private static $skipped = array();
 
 	/**
 	 * Checks a pattern the owner is about to save.
@@ -231,35 +238,51 @@ final class Pattern {
 	/**
 	 * The first pattern rule, in the order given (by id), that matches the whole path.
 	 *
-	 * A PCRE error, the backtrack limit included, counts as no match for that rule. Nothing is logged.
+	 * Each match is bounded by the `(*LIMIT_MATCH)` verb, never by a site-wide PHP setting.
+	 * A rule that hits the limit, or any PCRE error, is no match: it is skipped for this
+	 * request and its id is noted once in skipped(). No notice or warning is written.
 	 *
 	 * @param array<int, array<string, mixed>> $rows The pattern rules.
 	 * @param string                           $path The path as Normalizer gives it.
 	 * @return array{rule: array<string, mixed>, captures: string[]}|null
 	 */
 	public static function first_match( array $rows, string $path ): ?array {
-		if ( array() === $rows ) {
-			return null;
-		}
-		$old = ini_get( 'pcre.backtrack_limit' );
-		// phpcs:ignore WordPress.PHP.IniSet.Risky -- Bounds the work one pattern may do; restored below.
-		ini_set( 'pcre.backtrack_limit', (string) self::BACKTRACK_LIMIT );
-		try {
-			foreach ( $rows as $rule ) {
-				$captures = array();
-				// phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged -- A failing pattern is no match, never a notice.
-				if ( 1 === @preg_match( self::wrap( (string) $rule['source'] ), $path, $captures ) ) {
-					return array(
-						'rule'     => $rule,
-						'captures' => $captures,
-					);
-				}
+		foreach ( $rows as $rule ) {
+			$captures = array();
+			// phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged -- A failing pattern is no match, never a notice.
+			$result = @preg_match( self::bounded( (string) $rule['source'] ), $path, $captures );
+			if ( 1 === $result ) {
+				return array(
+					'rule'     => $rule,
+					'captures' => $captures,
+				);
 			}
-		} finally {
-			// phpcs:ignore WordPress.PHP.IniSet.Risky -- Restores the value read above.
-			ini_set( 'pcre.backtrack_limit', (string) $old );
+			if ( false === $result ) {
+				self::$skipped[ (int) ( $rule['id'] ?? 0 ) ] = preg_last_error();
+			}
 		}
 		return null;
+	}
+
+	/**
+	 * The ids of the pattern rules skipped on this request, each once, with the PCRE error.
+	 *
+	 * PREG_BACKTRACK_LIMIT_ERROR means the rule hit MATCH_LIMIT.
+	 *
+	 * @return array<int, int> Rule id => preg_last_error() value.
+	 */
+	public static function skipped(): array {
+		return self::$skipped;
+	}
+
+	/**
+	 * The wrapped pattern with the match limit in front of it.
+	 *
+	 * @param string $pattern The pattern as typed.
+	 * @return string
+	 */
+	public static function bounded( string $pattern ): string {
+		return '#(*LIMIT_MATCH=' . self::MATCH_LIMIT . ')' . substr( self::wrap( $pattern ), 1 );
 	}
 
 	/**
