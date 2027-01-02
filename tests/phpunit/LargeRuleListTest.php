@@ -14,6 +14,7 @@ use Performant\Redirects\Lifecycle;
 use Performant\Redirects\Matcher;
 use Performant\Redirects\NotFoundLog;
 use Performant\Redirects\RequestHandler;
+use Performant\Redirects\RuleStore;
 use WP_UnitTestCase;
 
 /**
@@ -29,6 +30,8 @@ class LargeRuleListTest extends WP_UnitTestCase {
 		$this->drop_tables();
 		Lifecycle::install_site();
 		update_option( 'home', 'http://example.test' );
+		update_option( 'perfredir_settings', array( 'count_hits' => false ), true );
+		wp_load_alloptions( true );
 		RequestHandler::$terminator = '__return_null';
 		add_filter( 'wp_redirect', '__return_false' );
 		$_SERVER['REQUEST_METHOD'] = 'GET';
@@ -112,5 +115,23 @@ class LargeRuleListTest extends WP_UnitTestCase {
 		sort( $times );
 		// phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fwrite -- Test output, not a file.
 		fwrite( STDERR, sprintf( "\nperfredir lookup ms: %.3f\n", $times[25] ) );
+	}
+
+	public function test_100_patterns_at_the_match_limit_time_is_recorded() {
+		for ( $i = 1; $i <= 100; $i++ ) {
+			RuleStore::add(
+				array(
+					'source' => '/(a|aa)*b[0-9]{' . $i . '}',
+					'target' => '/n',
+					'kind'   => 301,
+					'match'  => 'regex',
+				)
+			);
+		}
+		$start = microtime( true );
+		$this->visit( '/' . str_repeat( 'a', 3000 ) . 'b' );
+		// phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fwrite -- Test output, not a file.
+		fwrite( STDERR, sprintf( "\nperfredir 100 patterns 404 ms: %.3f\n", ( microtime( true ) - $start ) * 1000 ) );
+		$this->assertTrue( true );
 	}
 }

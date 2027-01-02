@@ -367,4 +367,58 @@ class RequestHandlerTest extends WP_UnitTestCase {
 		$this->visit( '/page' );
 		$this->assertSame( array( '/page' ), $this->logged_addresses(), 'the next unmatched request counts on the same path row' );
 	}
+
+	private function pattern( string $source, string $target ): void {
+		$added = RuleStore::add(
+			array(
+				'source' => $source,
+				'target' => $target,
+				'kind'   => 301,
+				'match'  => 'regex',
+			)
+		);
+		$this->assertNotWPError( $added );
+	}
+
+	public function test_a_pattern_redirects_a_404_with_its_groups() {
+		$this->pattern( '/old/(\d+)/(.*)', '/new/$1/$2' );
+		$this->visit( '/old/2020/x' );
+		$this->assertSame( array( array( 301, 'http://example.test/new/2020/x' ) ), $this->sent );
+	}
+
+	public function test_an_exact_rule_beats_a_pattern_for_the_same_path() {
+		$this->pattern( '/old/(.*)', '/pattern' );
+		$this->rule( '/old/x', '/exact' );
+		$this->visit( '/old/x' );
+		$this->assertSame( array( array( 301, 'http://example.test/exact' ) ), $this->sent );
+	}
+
+	public function test_a_post_is_not_touched_by_a_pattern() {
+		$this->pattern( '/old/(.*)', '/new/$1' );
+		$_SERVER['REQUEST_METHOD'] = 'POST';
+		$this->visit( '/old/x' );
+		$this->assertSame( array(), $this->sent );
+	}
+
+	public function test_a_pattern_matching_the_login_does_nothing() {
+		$this->pattern( '/(.*)', '/new/$1' );
+		$this->visit( '/wp-login.php' );
+		$this->assertSame( array(), $this->sent );
+	}
+
+	public function test_a_catastrophic_pattern_ends_in_the_404_without_a_php_warning() {
+		$this->pattern( '/(a|aa)*b', '/new' );
+		$warnings = array();
+		// phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_set_error_handler -- Records any notice the match writes.
+		set_error_handler(
+			static function ( $no, $text ) use ( &$warnings ) {
+				$warnings[] = $text;
+				return true;
+			}
+		);
+		$this->visit( '/' . str_repeat( 'a', 5000 ) . 'bx' );
+		restore_error_handler();
+		$this->assertSame( array(), $this->sent );
+		$this->assertSame( array(), $warnings );
+	}
 }

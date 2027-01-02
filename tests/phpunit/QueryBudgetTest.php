@@ -26,6 +26,9 @@ class QueryBudgetTest extends WP_UnitTestCase {
 		remove_filter( 'query', array( $this, '_drop_temporary_tables' ) );
 		Lifecycle::install_site();
 		update_option( 'home', 'http://example.test' );
+		// A real site has its settings option in the autoloaded set, so reading it costs no query.
+		update_option( 'perfredir_settings', array( 'count_hits' => false ), true );
+		wp_load_alloptions( true );
 		RequestHandler::$terminator = '__return_null';
 		add_filter( 'wp_redirect', '__return_false' );
 	}
@@ -203,5 +206,41 @@ class QueryBudgetTest extends WP_UnitTestCase {
 
 		$this->assertSame( 1, RuleStore::count() );
 		$this->assertLessThanOrEqual( 3, $with - $without );
+	}
+
+	public function test_a_pattern_list_is_read_only_after_a_miss_and_the_budget_holds(): void {
+		global $wpdb;
+		for ( $i = 1; $i <= 100; $i++ ) {
+			$added = RuleStore::add(
+				array(
+					'source' => "/p{$i}/(.*)",
+					'target' => '/n/$1',
+					'kind'   => 301,
+					'match'  => 'regex',
+				)
+			);
+			$this->assertNotWPError( $added );
+		}
+		$reads = 0;
+		$spy   = static function ( $sql ) use ( &$reads ) {
+			if ( false !== strpos( $sql, "`match` = 'regex'" ) ) {
+				++$reads;
+			}
+			return $sql;
+		};
+		add_filter( 'query', $spy );
+		$id = self::factory()->post->create(
+			array(
+				'post_type' => 'page',
+				'post_name' => 'about',
+			)
+		);
+		$this->assertSame( 0, $this->queries_for( get_permalink( $id ) ) );
+		$this->assertSame( 0, $reads );
+		wp_schedule_event( time() + DAY_IN_SECONDS, 'daily', 'perfredir_prune' );
+		update_option( 'perfredir_settings', array( 'count_hits' => false ), false );
+		$this->assertLessThanOrEqual( 3, $this->queries_for( 'http://example.test/nothing-here' ) );
+		$this->assertSame( 2, $this->queries_for( 'http://example.test/p5/x' ) );
+		remove_filter( 'query', $spy );
 	}
 }

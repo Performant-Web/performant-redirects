@@ -26,6 +26,18 @@ final class Pattern {
 	public const MAX_REPEAT = 100;
 
 	/**
+	 * The most match steps one pattern may take on a request, set by `(*LIMIT_MATCH)`.
+	 */
+	public const MATCH_LIMIT = 10000;
+
+	/**
+	 * Pattern rules skipped on this request because matching failed: id => PCRE error.
+	 *
+	 * @var array<int, int>
+	 */
+	private static $skipped = array();
+
+	/**
 	 * Checks a pattern the owner is about to save.
 	 *
 	 * @param string $pattern The pattern as typed.
@@ -221,6 +233,56 @@ final class Pattern {
 		$escaped = preg_replace( '/(?<!\\\\)((?:\\\\\\\\)*)#/', '$1\\#', $pattern );
 
 		return '#^(?:' . $escaped . ')$#iu';
+	}
+
+	/**
+	 * The first pattern rule, in the order given (by id), that matches the whole path.
+	 *
+	 * Each match is bounded by the `(*LIMIT_MATCH)` verb, never by a site-wide PHP setting.
+	 * A rule that hits the limit, or any PCRE error, is no match: it is skipped for this
+	 * request and its id is noted once in skipped(). No notice or warning is written.
+	 *
+	 * @param array<int, array<string, mixed>> $rows The pattern rules.
+	 * @param string                           $path The path as Normalizer gives it.
+	 * @return array{rule: array<string, mixed>, captures: string[]}|null
+	 */
+	public static function first_match( array $rows, string $path ): ?array {
+		foreach ( $rows as $rule ) {
+			$captures = array();
+			// phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged -- A failing pattern is no match, never a notice.
+			$result = @preg_match( self::bounded( (string) $rule['source'] ), $path, $captures );
+			if ( 1 === $result ) {
+				return array(
+					'rule'     => $rule,
+					'captures' => $captures,
+				);
+			}
+			if ( false === $result ) {
+				self::$skipped[ (int) ( $rule['id'] ?? 0 ) ] = preg_last_error();
+			}
+		}
+		return null;
+	}
+
+	/**
+	 * The ids of the pattern rules skipped on this request, each once, with the PCRE error.
+	 *
+	 * PREG_BACKTRACK_LIMIT_ERROR means the rule hit MATCH_LIMIT.
+	 *
+	 * @return array<int, int> Rule id => preg_last_error() value.
+	 */
+	public static function skipped(): array {
+		return self::$skipped;
+	}
+
+	/**
+	 * The wrapped pattern with the match limit in front of it.
+	 *
+	 * @param string $pattern The pattern as typed.
+	 * @return string
+	 */
+	public static function bounded( string $pattern ): string {
+		return '#(*LIMIT_MATCH=' . self::MATCH_LIMIT . ')' . substr( self::wrap( $pattern ), 1 );
 	}
 
 	/**
