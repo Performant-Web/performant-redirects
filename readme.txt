@@ -32,6 +32,10 @@ If your site uses a page cache or CDN, a new rule may not apply until that cache
 
 Yes. Choose "Regular expression" under Match when you add a redirect. The pattern matches the whole path, and `$1` to `$9` in the target stand for the parts in brackets. Back-references, lookarounds and nested repeats are not allowed. A pattern can be up to 200 characters, `{m,n}` repeats go up to 100, and you can keep up to 100 pattern rules. Patterns run only on addresses that would otherwise be a 404, so they never slow down or change a page that exists.
 
+= I changed my permalink structure. How do I redirect the old addresses? =
+
+Add one pattern rule for each old structure (Match: "Regular expression"). A rule covers every post under that structure, so you do not need one per post. For a day-and-name structure such as `/2020/05/17/hello-world`, use the source `/(\d{4})/(\d{2})/(\d{2})/([^/]+)` and the target `/$4`. For a month-and-name structure such as `/2020/05/hello-world`, use the source `/(\d{4})/(\d{2})/([^/]+)` and the target `/$3`. A single post or page whose address changes is already covered automatically. Patterns run only on addresses that would otherwise be a 404.
+
 = I deleted a 301 but visitors are still sent on. =
 
 Browsers remember a 301 for a long time: visitors who already followed it may still be sent on.
@@ -57,6 +61,7 @@ A refused rule or a missing id exits with status 1.
 
 = 0.3.0 =
 * In development.
+* Readme FAQ: how to redirect old permalink structures with one pattern rule, with examples tested in `RequestHandlerTest`.
 * Rules can use the 303 (see other) and 308 (permanent, method kept) redirect codes: as the kind on the Redirects screen, in CSV and JSON files, and with `--kind`. The default stays 301.
 * The 404 log can redirect several ticked addresses to one target in one step; each still passes the loop and protected-address checks.
 * The 404 log can be downloaded as a CSV file (address, referrer host, hits, first and last seen), with the same formula protection as the rules export.
