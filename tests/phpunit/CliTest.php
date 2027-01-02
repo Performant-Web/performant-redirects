@@ -174,8 +174,8 @@ class CliTest extends WP_UnitTestCase {
 		$this->assertSame( 0, $this->run_cli( 'export' ) );
 		$stdout = WP_CLI::$out;
 		$lines  = explode( "\n", trim( $stdout ) );
-		$this->assertSame( array( 'source', 'target', 'kind', 'match' ), str_getcsv( $lines[0] ) );
-		$this->assertSame( array( '/a', '/b', '301', 'exact' ), str_getcsv( $lines[1] ) );
+		$this->assertSame( array( 'source', 'target', 'kind', 'match' ), str_getcsv( $lines[0], ',', '"', '' ) );
+		$this->assertSame( array( '/a', '/b', '301', 'exact' ), str_getcsv( $lines[1], ',', '"', '' ) );
 
 		WP_CLI::reset();
 		$file = wp_tempnam( 'csv' );
